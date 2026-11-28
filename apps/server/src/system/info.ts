@@ -8,7 +8,7 @@ let cachedVersion: string | null = null;
 export function mainframeVersion(): string {
   if (!cachedVersion) {
     try {
-      cachedVersion = String(JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')).version ?? '0.0.0');
+      cachedVersion = String(JSON.parse(fs.readFileSync(path.join(repoRoot, 'apps', 'server', 'package.json'), 'utf8')).version ?? '0.0.0');
     } catch {
       cachedVersion = '0.0.0';
     }
