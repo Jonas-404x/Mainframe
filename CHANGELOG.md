@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixes
+
+- **Disk list shows only real drives.** Internal Linux, Docker and Snap file systems (`/sys/firmware/efi/efivars`, Docker overlay mounts, `/boot`, `/run`, snaps) no longer appear in the overview, the server monitor or the disk warnings; `/`, mounted drives such as `/mnt/hdd` and Windows drives stay
+- **Version number**: Mainframe showed "Version 0.0.0" because it read the root `package.json`, which has none; it now reads the server's version
+- **Server monitor**: a very long drive name is cut off instead of running into the bar
+
 ### Minecraft server, part 1 (setup, console, mods)
 
 - **The Minecraft tab is now a real server panel.** Set up a Java server with **Fabric or Paper**, pick the version (list of all releases from Mojang, newest preselected), RAM (2–6 GB, default 4 GB) and tick the Minecraft EULA yourself. Runs as the catalog app `minecraft` with `itzg/minecraft-server`, so start/stop, crash detection, status, diagnose and the server monitor work like for every other app

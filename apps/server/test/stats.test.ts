@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createStatsProvider, type SiLike } from '../src/system/stats.ts';
+import { createStatsProvider, isUserDisk, type SiLike } from '../src/system/stats.ts';
 
 function fakeSi(opts: { temp: number; rx: number[]; tx: number[] }): SiLike {
   let call = 0;
@@ -31,6 +31,26 @@ describe('createStatsProvider', () => {
     expect(stats.disks).toEqual([{ mount: '/', totalBytes: 256e9, usedBytes: 40e9 }]);
     expect(stats.temperatureC).toBe(41);
     expect(stats.uptimeSeconds).toBe(3600);
+  });
+
+  it('zeigt nur echte Laufwerke, keine internen von Linux, Docker oder Snap', async () => {
+    const lib = fakeSi({ temp: 41, rx: [0], tx: [0] });
+    lib.fsSize = async () => [
+      { mount: '/sys/firmware/efi/efivars', type: 'efivarfs', size: 256e3, used: 166e3 },
+      { mount: '/', type: 'ext4', size: 231e9, used: 11e9 },
+      { mount: '/boot', type: 'ext4', size: 1.9e9, used: 105e6 },
+      { mount: '/boot/efi', type: 'vfat', size: 1e9, used: 6e6 },
+      { mount: '/mnt/hdd', type: 'ntfs3', size: 1.8e12, used: 169e9 },
+      { mount: '/var/lib/docker/rootfs/overlayfs/6aec7f8d', type: 'overlay', size: 231e9, used: 11e9 },
+      { mount: '/snap/core22/1234', type: 'squashfs', size: 77e6, used: 77e6 },
+      { mount: '/run', type: 'tmpfs', size: 800e6, used: 2e6 },
+    ];
+    const stats = await createStatsProvider(lib, () => 0)();
+    expect(stats.disks.map((d) => d.mount)).toEqual(['/', '/mnt/hdd']);
+  });
+  it('Windows-Laufwerke bleiben', () => {
+    expect(isUserDisk({ mount: 'C:', type: 'NTFS' })).toBe(true);
+    expect(isUserDisk({ mount: 'D:' })).toBe(true);
   });
 
   it('liefert null, wenn keine Temperatur verfügbar ist (Windows)', async () => {

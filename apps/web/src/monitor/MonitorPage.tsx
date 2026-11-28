@@ -392,7 +392,7 @@ export function MonitorPage({ socket, fetchSnapshot, onAuthLost }: MonitorPagePr
           <div className="mon-disks">
             {(live?.disks ?? []).map((d) => (
               <div key={d.mount} className="mon-disk">
-                <span className="d">{d.mount}</span>
+                <span className="d" title={d.mount}>{d.mount}</span>
                 <Bar pct={d.totalBytes > 0 ? (d.usedBytes / d.totalBytes) * 100 : null} {...diskL} width={22} />
                 <span className="d">
                   {fmtBytes(d.usedBytes)}/{fmtBytes(d.totalBytes)}
