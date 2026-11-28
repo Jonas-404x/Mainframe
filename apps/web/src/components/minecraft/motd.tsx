@@ -33,7 +33,7 @@ const COLOR = new Map<string, string>(MOTD_COLORS.map(([c, , hex]) => [c, hex]))
 /** Fertige Beschreibungen; „&“ steht für den Farbcode. */
 export const MOTD_TEMPLATES: { name: string; text: string }[] = [
   { name: 'Gold', text: '&6&l✦ Jonas’ Server ✦\n&eKomm vorbei und bau mit!' },
-  { name: 'Neon', text: '&d&lJONAS &b&lSERVER\n&aOnline &7· &fFabric 26.3' },
+  { name: 'Neon', text: '&d&lJONAS &b&lSERVER\n&aOnline &7· &fKomm rein!' },
   { name: 'Ruhig', text: '&7Ein ruhiger Ort zum Bauen\n&8Nur für Freunde' },
   { name: 'Abenteuer', text: '&2&l⚔ Abenteuer wartet\n&aÜberleben, bauen, entdecken' },
   { name: 'Wartung', text: '&c&lWartung\n&7Gleich wieder da' },

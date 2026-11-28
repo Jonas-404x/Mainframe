@@ -90,6 +90,12 @@
   user-select: all;
   overflow-wrap: anywhere;
 }
+@media (max-width: 420px) {
+  .mc-address {
+    font-size: 1.375rem;
+    overflow-wrap: normal;
+  }
+}
 .mc-connect-note {
   flex-basis: 100%;
   margin: 0;
@@ -189,13 +195,13 @@
 
 /* ---------- Panel mit eigener Leiste (Entwurf A) ---------- */
 
-.mc-panel {
+.page.mc-panel {
   display: grid;
   gap: var(--space-5);
   align-items: start;
 }
 @media (min-width: 768px) {
-  .mc-panel {
+  .page.mc-panel {
     grid-template-columns: 224px minmax(0, 1fr);
   }
   .mc-side {
@@ -420,8 +426,11 @@ a.mc-nav-item:active {
   min-width: 0;
 }
 .mc-tile-value {
-  font-size: var(--text-figure);
+  font-size: 1.375rem;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
 }
@@ -532,6 +541,7 @@ a.mc-nav-item:active {
 }
 .mc-motd-input {
   width: 100%;
+  font-family: var(--font-mono);
   min-height: 4.5em;
   resize: vertical;
   line-height: 1.5;

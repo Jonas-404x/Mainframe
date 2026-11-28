@@ -107,7 +107,7 @@ export function AppearancePage() {
           />
         <div className="mc-motd-foot">
           <span className={tooLong ? 'small error' : 'hint'}>
-            {tooLong ? 'Höchstens zwei Zeilen mit je 120 Zeichen.' : `&-Codes färben den Text. ${lines.map((l) => visibleLength(l)).join(' + ')} Zeichen`}
+            {tooLong ? 'Höchstens zwei Zeilen mit je 120 Zeichen.' : `&-Codes färben den Text · ${lines.map((l) => `${visibleLength(l)}/${MAX_LINE}`).join(', ')}`}
           </span>
           <div className="toolbar">
             {dirty && (
