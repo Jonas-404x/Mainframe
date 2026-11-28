@@ -136,7 +136,9 @@ included file opens a section, so nothing may follow it.
 mount point. Before enabling, Mainframe checks: the mount point is really mounted (`st_dev` differs
 from its parent), and the share root, once it exists, is a real directory (not a symlink) whose
 `realpath` equals the configured path. Mainframe only ever `mkdir`s that one folder (not
-recursively) and never deletes, moves, `chown`s or `chmod`s anything on the HDD. `root preexec`
+recursively) and gives it the owner of the mount point (ntfs3 would otherwise give a new folder
+root as owner, so the share user could not write). It never deletes, moves, `chown`s or `chmod`s
+anything else on the HDD. `force user` is the owner of the mount point, never root. `root preexec`
 uses the configured mount point.
 
 **Frame folder (confirmed by the admin 2026-11-28).** Frame owns its folder layout (`library/<uuid>/…`), so manual

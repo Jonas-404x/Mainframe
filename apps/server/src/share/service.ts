@@ -46,16 +46,19 @@ export function createShareService(sys: ShareSystem, o: { root: string; mount: s
     const invalid = () => new MainframeError('share_path_invalid', 'Der Freigabe-Ordner ist kein normaler Ordner auf der Festplatte.', 409);
     // Nur ein direkter Unterordner der Festplatte, nie die ganze Platte oder etwas daneben.
     if (o.root === o.mount || path.posix.dirname(o.root) !== o.mount) throw invalid();
+    // Geschrieben wird als Besitzer der Festplatte (uid= der Einhängeoptionen), nie als root.
+    const owner = await sys.owner(o.mount);
+    const badOwner = () =>
+      new MainframeError('share_owner_invalid', 'Der Freigabe-Ordner gehört nicht dem Besitzer der Festplatte. Prüfe die Einhängeoptionen (uid=1000).', 409);
+    if (owner.uid === 0 || owner.gid === 0) throw badOwner();
     const kind = await sys.inspectDir(o.root);
     if (kind === 'other') throw invalid();
-    if (kind === 'missing') await sys.mkdir(o.root);
+    if (kind === 'missing') await sys.mkdir(o.root, owner.uid, owner.gid);
     if ((await sys.realpath(o.root)) !== o.root) throw invalid();
     const lan = sys.lan();
     if (!lan) throw new MainframeError('share_no_network', 'Der Server hat gerade keine Netzwerkadresse.', 409);
-    const owner = await sys.owner(o.root);
-    if (owner.uid === 0 || owner.gid === 0) {
-      throw new MainframeError('share_owner_invalid', 'Der Freigabe-Ordner gehört root. Prüfe die Einhängeoptionen der Festplatte (uid=1000).', 409);
-    }
+    const dirOwner = await sys.owner(o.root);
+    if (dirOwner.uid !== owner.uid || dirOwner.gid !== owner.gid) throw badOwner();
     await sys.writeConfChecked(
       renderShareConf({ path: o.root, mount: o.mount, forceUser: owner.user, forceGroup: owner.group, subnet: lanSubnet(lan.ip, lan.netmask) }),
     );

@@ -15,6 +15,7 @@ interface FakeOpts {
   testparmFails?: boolean;
   slowRun?: boolean;
   ownerRoot?: boolean;
+  dirOwnerRoot?: boolean;
   root?: string;
 }
 
@@ -24,17 +25,22 @@ function fake(o: FakeOpts = {}) {
   let conf = '';
   let active = false;
   let dir = o.dir ?? 'missing';
+  let dirUid = o.dirOwnerRoot ? 0 : 1000;
   const sys: ShareSystem = {
     isLinuxServer: () => o.linux ?? true,
     sambaInstalled: async () => o.samba ?? true,
     isMounted: async () => o.mounted ?? true,
     inspectDir: async () => dir,
     realpath: async (p) => o.real ?? p,
-    mkdir: async (p) => {
-      calls.push('mkdir ' + p);
+    mkdir: async (p, uid, gid) => {
+      calls.push(`mkdir ${p} ${uid}:${gid}`);
+      dirUid = uid;
       dir = 'dir';
     },
-    owner: async () => (o.ownerRoot ? { user: 'root', group: 'root', uid: 0, gid: 0 } : { user: 'jonas', group: 'jonas', uid: 1000, gid: 1000 }),
+    owner: async (p) => {
+      const uid = p === MOUNT ? (o.ownerRoot ? 0 : 1000) : dirUid;
+      return uid === 0 ? { user: 'root', group: 'root', uid: 0, gid: 0 } : { user: 'jonas', group: 'jonas', uid, gid: uid };
+    },
     lan: () => ({ ip: '192.168.1.23', netmask: '255.255.255.0' }),
     readConf: async () => conf,
     writeConfChecked: async (text) => {
@@ -78,7 +84,7 @@ describe('ShareService.enable', () => {
     const f = fake();
     const s = await f.service.enable('geheim123');
     expect(f.calls.map((c) => c.replace(/^write \d+$/, 'write'))).toEqual([
-      'mkdir /mnt/hdd/Mainframe',
+      'mkdir /mnt/hdd/Mainframe 1000:1000',
       'write',
       'run smbpasswd -s -a mainframe-share',
       'run smbpasswd -e mainframe-share',
@@ -125,8 +131,14 @@ describe('ShareService.enable: Ort und Besitzer', () => {
     });
   }
 
-  it('verweigert einen Ordner, der root gehört', async () => {
+  it('verweigert eine Festplatte, die root gehört, ohne Ordner anzulegen', async () => {
     const f = fake({ ownerRoot: true });
+    await expect(f.service.enable('geheim123')).rejects.toMatchObject({ code: 'share_owner_invalid' });
+    expect(f.calls.some((c) => c.startsWith('mkdir') || c.startsWith('write'))).toBe(false);
+  });
+
+  it('verweigert einen vorhandenen Ordner mit anderem Besitzer als die Festplatte', async () => {
+    const f = fake({ dir: 'dir', dirOwnerRoot: true });
     await expect(f.service.enable('geheim123')).rejects.toMatchObject({ code: 'share_owner_invalid' });
     expect(f.calls.some((c) => c.startsWith('write'))).toBe(false);
   });

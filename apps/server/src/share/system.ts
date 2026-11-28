@@ -15,8 +15,11 @@ export interface ShareSystem {
   /** lstat: Verknüpfungen und Dateien zählen als 'other'. */
   inspectDir(p: string): Promise<'missing' | 'dir' | 'other'>;
   realpath(p: string): Promise<string>;
-  /** Legt genau einen Ordner an, nicht rekursiv. */
-  mkdir(p: string): Promise<void>;
+  /**
+   * Legt genau einen Ordner an (nicht rekursiv) und gibt ihn uid/gid. ntfs3 vergibt einem neuen
+   * Ordner sonst den Besitzer des Prozesses (root), nicht die uid= der Einhängeoptionen.
+   */
+  mkdir(p: string, uid: number, gid: number): Promise<void>;
   owner(p: string): Promise<{ user: string; group: string; uid: number; gid: number }>;
   lan(): { ip: string; netmask: string } | null;
   readConf(): Promise<string>;
@@ -84,7 +87,10 @@ export function createRealShareSystem(): ShareSystem {
       }
     },
     realpath: (p) => fs.realpath(p),
-    mkdir: (p) => fs.mkdir(p),
+    async mkdir(p, uid, gid) {
+      await fs.mkdir(p);
+      await fs.chown(p, uid, gid);
+    },
     async owner(p) {
       const s = await fs.stat(p);
       return { user: await nameOf('/etc/passwd', s.uid), group: await nameOf('/etc/group', s.gid), uid: s.uid, gid: s.gid };
