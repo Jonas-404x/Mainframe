@@ -12,6 +12,8 @@
 - **Address to join** in your home network (`<LAN IP>:25565`) with a copy button
 - Stopping gives the server 90 s to save the world
 - Engine: generic `prepare` hook, `reconfigure()` and `exec()` for catalog apps
+- Copy buttons (Minecraft address, credentials, monitor link, 2FA codes) now also work over plain `http://<IP>`, where browsers hide the clipboard API
+- Mod upload hardened against symlinks in the container-owned mod folder; a version change needs the Mojang list (no unchecked downgrades); perf mods count only release builds; settings changes run one after another
 
 ### Server monitor (screen on the server)
 

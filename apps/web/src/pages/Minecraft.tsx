@@ -2,6 +2,7 @@ import { Check, Copy, Pickaxe, Play, RotateCw, Settings2, Square } from 'lucide-
 import { useCallback, useEffect, useState } from 'react';
 import type { InstalledApp, MinecraftInfo } from '@mainframe/shared';
 import { api, errorText, post } from '../api/client.ts';
+import { copyText } from '../api/clipboard.ts';
 import { useApps } from '../api/useApps.ts';
 import { Console } from '../components/minecraft/Console.tsx';
 import { ModsCard } from '../components/minecraft/ModsCard.tsx';
@@ -62,11 +63,10 @@ function ServerView({ app, reload }: { app: InstalledApp; reload: () => Promise<
 
   async function copy() {
     if (!info?.address) return;
-    try {
-      await navigator.clipboard.writeText(info.address);
+    if (await copyText(info.address)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
-    } catch {
+    } else {
       setError('Kopieren ging nicht. Markier die Adresse und kopier sie von Hand.');
     }
   }

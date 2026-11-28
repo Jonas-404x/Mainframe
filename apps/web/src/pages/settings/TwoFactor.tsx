@@ -2,6 +2,7 @@ import QRCode from 'qrcode';
 import { ShieldCheck } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, errorText, post } from '../../api/client.ts';
+import { copyText } from '../../api/clipboard.ts';
 import { Dialog } from '../../components/Dialog.tsx';
 import { Group, Row, useSettings } from './Row.tsx';
 
@@ -65,12 +66,8 @@ function SetupDialog({ onClose, onEnabled }: { onClose: () => void; onEnabled: (
     });
   };
   const copy = async (codes: string[]) => {
-    try {
-      await navigator.clipboard.writeText(codes.join('\n'));
-      setCopied(true);
-    } catch {
-      setError('Kopieren ging nicht. Schreib die Codes bitte ab.');
-    }
+    if (await copyText(codes.join('\n'))) setCopied(true);
+    else setError('Kopieren ging nicht. Schreib die Codes bitte ab.');
   };
 
   if (step.at === 'codes')

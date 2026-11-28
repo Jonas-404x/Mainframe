@@ -3,6 +3,7 @@ import { api } from '../../api/client.ts';
 import { Dialog } from '../../components/Dialog.tsx';
 import { ConfirmWithPassword } from './ConfirmWithPassword.tsx';
 import { Row } from './Row.tsx';
+import { copyText } from '../../api/clipboard.ts';
 
 /**
  * Schlüssel für den Bildschirm am Server. Ein neuer Schlüssel meldet alle Monitore ab;
@@ -21,15 +22,9 @@ export function MonitorKeyRow() {
 
   async function copy() {
     if (!link) return;
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopied(true);
-      setCopyFailed(false);
-    } catch {
-      // Ohne https gibt es oft keine Zwischenablage.
-      setCopied(false);
-      setCopyFailed(true);
-    }
+    const ok = await copyText(link);
+    setCopied(ok);
+    setCopyFailed(!ok);
   }
 
   const close = () => {

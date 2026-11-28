@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { AppCredential } from '@mainframe/shared';
 import { api, errorText } from '../api/client.ts';
 import { Dialog } from './Dialog.tsx';
+import { copyText } from '../api/clipboard.ts';
 
 /** Zeigt Benutzername/Passwort einer App. Geheimes bleibt verdeckt, bis man es aufdeckt. */
 export function CredentialsDialog({ appId, appName, onClose }: { appId: string; appName: string; onClose: () => void }) {
@@ -26,12 +27,7 @@ export function CredentialsDialog({ appId, appName, onClose }: { appId: string; 
     });
 
   async function copy(item: AppCredential) {
-    try {
-      await navigator.clipboard.writeText(item.value);
-      setCopied(item.key);
-    } catch {
-      setCopied(null);
-    }
+    setCopied((await copyText(item.value)) ? item.key : null);
   }
 
   return (
