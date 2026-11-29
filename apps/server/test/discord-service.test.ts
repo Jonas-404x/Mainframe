@@ -360,6 +360,7 @@ describe('Discord-Routen', () => {
 
   describe('Info-Karten in jedem Kanal', () => {
     const CH = [
+      { id: '500000000000000009', name: 'new-seeds' },
       { id: '500000000000000001', name: '👋willkommen' },
       { id: '500000000000000002', name: '📜regeln' },
       { id: '500000000000000003', name: '📢updates' },
@@ -389,7 +390,7 @@ describe('Discord-Routen', () => {
       expect(JSON.stringify(cards[1]!.embed)).toContain('Griefing');
       expect(cards.every((c) => c.embed.footer?.text === `Mainframe · Info · ${c.key}`)).toBe(true);
       expect(svc.state().cardChannels.befehle).toBe('500000000000000007');
-      expect(svc.state().channels).toHaveLength(8);
+      expect(svc.state().channels).toHaveLength(9);
     });
 
     it('nimmt feste Kanäle, „off“ und eigene Regeln', async () => {

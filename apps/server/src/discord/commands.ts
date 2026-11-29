@@ -240,7 +240,11 @@ const KEYWORDS: Record<CardKey, string[]> = {
   befehle: ['befehle', 'commands', 'botbefehle', 'botcommands'],
   adresse: ['serveradresse', 'adresse', 'address', 'serverip', 'ip'],
 };
-const normalize = (name: string) => name.toLowerCase().replace(/[^a-z0-9äöüß]/g, '');
+// Ganze Wörter vergleichen („new-seeds“ ist nicht „news“), dazu der ganze Name ohne Zeichen („server-adresse“ = „serveradresse“).
+const words = (name: string) => {
+  const parts = name.toLowerCase().split(/[^a-z0-9äöüß]+/).filter(Boolean);
+  return new Set([...parts, parts.join('')]);
+};
 
 /** Kanal je Karte: fest eingestellt, aus (null) oder automatisch nach Name. Status- und Chat-Kanal werden nie automatisch genommen. */
 export function resolveCardChannels(
@@ -254,12 +258,8 @@ export function resolveCardChannels(
     if (v === 'off') { out[key] = null; continue; }
     // Fest eingestellt: gilt, solange der Kanal existiert (ohne Kanalliste nicht prüfbar, dann trotzdem).
     if (v && (!channels || channels.some((c) => c.id === v))) { out[key] = v; continue; }
-    const words = KEYWORDS[key];
-    const hit = channels?.find((c) => !taken.includes(c.id) && words.some((w) => {
-      const n = normalize(c.name);
-      // „ip“ nur als ganzer Name, sonst passt z. B. „tipps“.
-      return w === 'ip' ? n === 'ip' : n.includes(w);
-    }));
+    const wanted = KEYWORDS[key];
+    const hit = channels?.find((c) => !taken.includes(c.id) && wanted.some((w) => words(c.name).has(w)));
     out[key] = hit?.id ?? null;
   }
   return out;
