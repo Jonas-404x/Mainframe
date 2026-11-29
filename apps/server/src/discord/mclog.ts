@@ -14,7 +14,7 @@ const JOIN = new RegExp(`^${NAME} joined the game$`);
 const LEAVE = new RegExp(`^${NAME} left the game$`);
 const ADV = new RegExp(`^${NAME} has (?:made the advancement|completed the challenge|reached the goal) \\[(.+)\\]$`);
 // Todesmeldungen sind viele; erkannt wird „Name <typisches Verb> …“, aber nur bei Spielern, die online sind.
-const DEATH = / (?:was |were )?(?:slain|shot|killed|blown up|fireballed|pummeled|squashed|squished|impaled|skewered|stung|poked|pricked|obliterated|struck by lightning|frozen|roasted|doomed|burnt|burned|knocked)\b| (?:drowned|died|starved|suffocated|fell|hit the ground|burned to death|went up in flames|went off with a bang|blew up|withered away|froze to death|tried to swim in lava|walked into|discovered the floor was lava|experienced kinetic energy|didn't want to live|left the confines|was killed)\b/;
+const DEATH = /^ (?:(?:was|were) (?:slain|shot|killed|blown up|fireballed|pummeled|squashed|squished|impaled|skewered|stung|poked|pricked|obliterated|struck by lightning|frozen|roasted|doomed|burnt|knocked|squashed)|drowned|died|starved|suffocated|fell|hit the ground|burned to death|went up in flames|went off with a bang|blew up|withered away|froze to death|tried to swim in lava|walked into|discovered the floor was lava|experienced kinetic energy|didn't want to live|left the confines)\b/;
 
 export function parseMcLine(line: string, online: ReadonlySet<string>): McEvent | null {
   const m = PREFIX.exec(line.trim());

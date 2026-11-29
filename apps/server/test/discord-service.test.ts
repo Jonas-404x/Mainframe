@@ -37,6 +37,7 @@ function fakeBridge(opts: { failStart?: boolean } = {}) {
 function fakeEngine(state: { running: boolean }) {
   const execs: string[] = [];
   let lineCb: ((l: string) => void) | null = null;
+  let endCb: (() => void) | null = null;
   const follows: { tail?: number }[] = [];
   const engine = {
     list: async () => [{ id: 'minecraft', name: 'Minecraft', state: state.running ? 'running' : 'stopped', error: null, webUiUrl: null, installedAt: '' }],
@@ -46,13 +47,14 @@ function fakeEngine(state: { running: boolean }) {
     },
     values: async () => ({ version: '26.3' }),
     inspect: async () => ({ containers: [{ startedAt: '2026-11-29T10:00:00Z' }], logs: [] }),
-    followLogs: async (_id: string, cb: (l: string) => void, o?: { tail?: number }) => {
+    followLogs: async (_id: string, cb: (l: string) => void, o?: { tail?: number; onEnd?: () => void }) => {
       lineCb = cb;
-      follows.push(o ?? {});
+      endCb = o?.onEnd ?? null;
+      follows.push({ tail: o?.tail });
       return () => { lineCb = null; };
     },
   } as unknown as AppEngine;
-  return { engine, execs, follows, line: (l: string) => lineCb?.(l) };
+  return { engine, execs, follows, line: (l: string) => lineCb?.(l), end: () => endCb?.() };
 }
 
 let dir: string;
@@ -135,6 +137,61 @@ describe('Discord-Dienst', () => {
     expect(svc.state().error).toContain('Message Content Intent');
     await svc.tick();
     expect(starts).toBe(1);
+  });
+});
+
+describe('Discord-Dienst: robust', () => {
+  const ready = () => {
+    const config = createDiscordConfig(db);
+    config.update({ enabled: true, ...IDS });
+    config.setToken(TOKEN);
+    return config;
+  };
+
+  it('abonniert das Log neu, wenn der Strom endet', async () => {
+    const e = fakeEngine({ running: true });
+    const svc = createDiscordService({ engine: e.engine, config: ready(), createBridge: fakeBridge().create });
+    await svc.restart();
+    await svc.tick();
+    expect(e.follows).toHaveLength(1);
+    e.end();
+    await svc.tick();
+    expect(e.follows).toHaveLength(2);
+  });
+
+  it('nach dem Ausschalten schickt eine späte Discord-Nachricht nichts mehr', async () => {
+    const config = ready();
+    const e = fakeEngine({ running: true });
+    const b = fakeBridge();
+    const svc = createDiscordService({ engine: e.engine, config, createBridge: b.create });
+    await svc.restart();
+    b.chat({ author: 'Jonas', text: 'zu spät' });
+    await svc.stop();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(e.execs.some((c) => c.startsWith('tellraw'))).toBe(false);
+  });
+
+  it('nimmt beim Wiederversuch dieselbe Brücke (keine doppelte Statusnachricht)', async () => {
+    let starts = 0;
+    let made = 0;
+    const create = (() => {
+      made++;
+      return { start: async () => { starts++; if (starts === 1) throw new Error('x'); }, stop: async () => {}, setStatus: async () => {}, postChat: async () => {}, postEvent: async () => {} };
+    }) as unknown as Parameters<typeof createDiscordService>[0]['createBridge'];
+    const svc = createDiscordService({ engine: fakeEngine({ running: true }).engine, config: ready(), createBridge: create });
+    await svc.restart();
+    expect(svc.state().state).toBe('error');
+    await svc.restart();
+    expect(svc.state().state).toBe('connected');
+    expect(made).toBe(1);
+  });
+
+  it('ein fehlgeschlagener Status bringt den Takt nicht zum Absturz', async () => {
+    const b = fakeBridge();
+    const create: typeof b.create = (c, h) => ({ ...b.create(c, h), setStatus: async () => { throw new Error('discord down'); } });
+    const svc = createDiscordService({ engine: fakeEngine({ running: true }).engine, config: ready(), createBridge: create });
+    await svc.restart();
+    await expect(svc.tick()).resolves.toBeUndefined();
   });
 });
 

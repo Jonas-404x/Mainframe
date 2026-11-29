@@ -24,6 +24,7 @@ describe('Minecraft-Log lesen', () => {
     expect(parseMcLine('[19:22:01] [Server thread/INFO]: Alex fell from a high place', online)).toEqual({ type: 'death', player: 'Alex', text: 'Alex fell from a high place' });
     expect(parseMcLine('[19:22:01] [Server thread/INFO]: Villager was slain by Zombie', online)).toBeNull();
     expect(parseMcLine('[19:22:01] [Server thread/INFO]: Steve lost connection: Disconnected', online)).toBeNull();
+    expect(parseMcLine('[19:22:01] [Server thread/INFO]: Steve lost connection: You were killed by lag', online)).toBeNull();
   });
 
   it('ignoriert alles andere', () => {

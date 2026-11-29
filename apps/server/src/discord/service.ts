@@ -36,6 +36,10 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
   const make = deps.createBridge ?? createDiscordBridge;
   const log = deps.log ?? (() => {});
   let bridge: DiscordBridge | null = null;
+  // Zählt bei jedem Abbau hoch: späte Rückrufe einer alten Brücke tun dann nichts mehr.
+  let gen = 0;
+  // Fehlgeschlagene Brücke mit gleicher Einstellung wiederverwenden: sie merkt sich ihre Statusnachricht (sonst doppelte Nachrichten).
+  let failed: { key: string; bridge: DiscordBridge } | null = null;
   let state: DiscordState = 'off';
   let error: string | null = null;
   let unfollow: (() => void) | null = null;
@@ -71,7 +75,7 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
     if (e.type === 'chat') send(bridge.postChat({ player: e.player, text: e.text }));
     else if (e.type === 'death') send(bridge.postEvent({ kind: 'death', player: e.player, text: e.text }));
     else send(bridge.postEvent({ kind: e.type, player: 'player' in e ? e.player : undefined, text: EVENT_TEXT[e.type](e) }));
-    if (e.type === 'join' || e.type === 'leave' || e.type === 'stop') void serial(pushStatus);
+    if (e.type === 'join' || e.type === 'leave' || e.type === 'stop') void serial(pushStatus).catch(() => log('Discord: Status ging nicht'));
   };
 
   const unfollowLogs = () => {
@@ -105,11 +109,18 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
     if (unfollow && followedStart === startedAt) return;
     unfollowLogs();
     // tail 0: nur Neues, sonst käme alter Chat nach jedem Neustart nochmal.
-    unfollow = await deps.engine.followLogs(MINECRAFT_ID, onLine, { tail: 0 }).catch(() => null);
-    if (unfollow) followedStart = startedAt;
+    let sub: (() => void) | null = null;
+    const onEnd = () => {
+      // Nur das eigene Abo zurücksetzen; der nächste Takt abonniert neu (tail 0, also ohne Wiederholung).
+      if (unfollow === sub) { unfollow = null; followedStart = null; }
+    };
+    sub = await deps.engine.followLogs(MINECRAFT_ID, onLine, { tail: 0, onEnd }).catch(() => null);
+    unfollow = sub;
+    if (sub) followedStart = startedAt;
   }
 
   async function shutdown() {
+    gen++;
     unfollowLogs();
     const b = bridge;
     bridge = null;
@@ -124,12 +135,18 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
     if (!s.enabled) { state = 'off'; return; }
     if (!token || !s.guildId || !s.statusChannelId || !s.chatChannelId) { state = 'incomplete'; return; }
     const cfg: DiscordConfig = { token, guildId: s.guildId, statusChannelId: s.statusChannelId, chatChannelId: s.chatChannelId };
-    const b = make(cfg, {
+    const key = JSON.stringify(cfg);
+    const mine = gen;
+    const reuse = failed?.key === key ? failed.bridge : null;
+    failed = null;
+    const b = reuse ?? make(cfg, {
       onChatFromDiscord: (m) => {
+        const at = gen;
         void (async () => {
           if ((await minecraft())?.state !== 'running') return;
+          if (at !== gen || bridge === null) return;
           await rcon(discordTellraw(m.author, m.text));
-        })();
+        })().catch(() => {});
       },
       log,
     });
@@ -142,7 +159,10 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
       await syncLogs();
       await pushStatus();
     } catch {
+      if (mine === gen) unfollowLogs();
+      bridge = null;
       await b.stop().catch(() => {});
+      failed = { key, bridge: b };
       state = 'error';
       failedAt = Date.now();
       // Die Brücke meldet absichtlich keine Einzelheiten (kein Token im Log); hier steht, was man prüfen kann.
@@ -158,7 +178,7 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
       if (state === 'error') return Date.now() - failedAt >= RETRY_MS ? bringUp() : undefined;
       if (state !== 'connected') return;
       await syncLogs();
-      await pushStatus();
+      await pushStatus().catch(() => log('Discord: Status ging nicht'));
     }),
     stop: () => serial(async () => {
       await shutdown();

@@ -20,9 +20,9 @@ export function registerDiscord(engine: AppEngine, db: Db, opts: { createBridge?
     const tickMs = opts.tickMs ?? TICK_MS;
     let timer: ReturnType<typeof setInterval> | undefined;
     app.addHook('onReady', async () => {
-      void service.restart();
+      void service.restart().catch(() => {});
       if (tickMs > 0) {
-        timer = setInterval(() => void service.tick(), tickMs);
+        timer = setInterval(() => void service.tick().catch(() => app.events?.add('warn', 'Discord: Takt fehlgeschlagen')), tickMs);
         timer.unref();
       }
     });
