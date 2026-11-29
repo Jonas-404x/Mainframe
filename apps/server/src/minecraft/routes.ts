@@ -302,9 +302,9 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
       if (!st?.isDirectory()) throw new MainframeError('not_found', 'Diese Welt gibt es nicht mehr.', 404);
       if (!(await fs.lstat(path.join(dir, 'level.dat')).catch(() => null))?.isFile()) throw new MainframeError('invalid_input', 'In dem Ordner ist keine Welt (level.dat fehlt).', 400);
       if (worldBusy) throw new MainframeError('busy', 'Gerade passiert schon etwas mit den Welten.', 409);
-      if ((await levelName()) === name) return { started: false, current: name };
       worldBusy = true;
       try {
+        if ((await levelName()) === name) return { started: false, current: name };
         app.insights?.userAction(MINECRAFT_ID, 'stop');
         const { wasRunning } = await engine.withStopped(MINECRAFT_ID, async () => {
           await writeProps({ 'level-name': name });
@@ -317,6 +317,12 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
         app.hub.broadcast({ type: 'apps', data: await engine.list().catch(() => []) });
       }
     });
+
+    // Hochladen und Entpacken passieren außerhalb des Datenordners in einem Ordner nur für root:
+    // der Minecraft-Prozess (UID 1000) kann dort nichts umbiegen. Erst fertig und mit Besitzer wird verschoben.
+    const stagingDir = () => path.join(path.dirname(dataDir()), '.mainframe-staging');
+    // Reste eines abgebrochenen Uploads (Neustart mittendrin) wegräumen.
+    void fs.rm(stagingDir(), { recursive: true, force: true }).catch(() => {});
 
     // Welt hochladen: ZIP als Strom auf die Platte, sicher entpacken, als eigener Ordner ablegen.
     app.register(async (scope) => {
@@ -335,9 +341,13 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
         if (worldBusy) throw new MainframeError('busy', 'Gerade passiert schon etwas mit den Welten.', 409);
         worldBusy = true;
         const id = randomUUID();
-        const zip = path.join(base, `.mainframe-upload-${id}.zip`);
-        const tmp = path.join(base, `.mainframe-world-${id}`);
+        const staging = stagingDir();
+        const zip = path.join(staging, `${id}.zip`);
+        const tmp = path.join(staging, id);
         try {
+          await fs.mkdir(staging, { recursive: true, mode: 0o700 });
+          await fs.chmod(staging, 0o700);
+          await assertRealDir(staging);
           let seen = 0;
           // Nicht mehr annehmen als angekündigt: schützt die Platte vor endlosen Uploads.
           const cap = new Transform({
@@ -358,10 +368,11 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
             throw err;
           }
           const stem = typeof req.query.file === 'string' ? req.query.file.replace(/\.zip$/i, '') : '';
+          // Besitzer setzen, solange die Welt noch im geschützten Ordner liegt.
+          const owner = await fs.stat(base);
+          await chownTree(tmp, owner.uid, owner.gid).catch(() => app.events?.add('warn', 'Minecraft: Besitzer der neuen Welt ließ sich nicht setzen'));
           const name = await freeWorldName(base, levelLabel ?? (stem || 'welt'));
           await fs.rename(tmp, path.join(base, name));
-          const owner = await fs.stat(base);
-          await chownTree(path.join(base, name), owner.uid, owner.gid).catch(() => app.events?.add('warn', 'Minecraft: Besitzer der neuen Welt ließ sich nicht setzen'));
           app.events?.add('info', `Minecraft: Welt ${name} hochgeladen`);
           return { name, label: await worldLabel(path.join(base, name)) };
         } finally {

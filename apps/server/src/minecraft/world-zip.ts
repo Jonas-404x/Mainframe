@@ -18,6 +18,9 @@ export const DEFAULT_WORLD_LIMITS: WorldZipLimits = {
 
 export class WorldZipError extends Error {}
 
+/** Tiefer verschachtelt ist keine echte Welt (region/, datapacks/x/data/…). */
+const MAX_DEPTH = 32;
+
 function corruptZip(): WorldZipError {
   return new WorldZipError('Die ZIP-Datei ist kaputt oder unvollständig.');
 }
@@ -114,6 +117,8 @@ export async function extractWorld(
     let bedrock = false;
     let entries = 0;
     let total = 0;
+    // Ordner zählen mit: viele leere, tief verschachtelte Pfade würden sonst die Platte füllen.
+    const dirs = new Set<string>();
     await visitEntries(zipPath, (entry) => {
       if (++entries > limits.maxEntries) {
         throw new WorldZipError('Die ZIP-Datei enthält zu viele Einträge.');
@@ -125,6 +130,9 @@ export async function extractWorld(
       const name = entryName(entry);
       if (name.startsWith('__MACOSX/')) return;
       const parts = name.split('/');
+      if (parts.length > MAX_DEPTH) throw new WorldZipError('Die ZIP-Datei ist zu tief verschachtelt.');
+      for (let i = 1; i < parts.length; i++) dirs.add(parts.slice(0, i).join('/'));
+      if (dirs.size > limits.maxEntries) throw new WorldZipError('Die ZIP-Datei enthält zu viele Ordner.');
       if (parts.at(-1) === 'level.dat' && parts.length < depth) {
         root = name.slice(0, -'level.dat'.length);
         depth = parts.length;

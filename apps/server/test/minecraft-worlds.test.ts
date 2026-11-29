@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { atomicWrite } from '../src/minecraft/files.ts';
-import { archiveWorld, listWorlds } from '../src/minecraft/worlds.ts';
+import { archiveWorld, freeWorldName, listWorlds, WORLD_NAME, worldSlug } from '../src/minecraft/worlds.ts';
 
 let dir: string;
 beforeEach(async () => {
@@ -65,5 +65,27 @@ describe('atomicWrite', () => {
     await fs.mkdir(real);
     await fs.symlink(real, path.join(dir, 'link'));
     await expect(atomicWrite(path.join(dir, 'link'), 'a.txt', 'x')).rejects.toThrow('kein normaler Ordner');
+  });
+});
+
+describe('Weltnamen', () => {
+  it('macht aus dem Spielnamen einen Ordnernamen, nie mit _nether oder _the_end am Ende', () => {
+    expect(worldSlug('Meine Welt!')).toBe('Meine-Welt');
+    expect(worldSlug('Grüße')).toBe('Gruesse');
+    expect(worldSlug('world_nether')).toBe('world-nether');
+    expect(worldSlug('§§§')).toBe('welt');
+  });
+
+  it('nimmt einen freien Namen, auch Nether und End zählen', async () => {
+    await fs.mkdir(path.join(dir, 'Insel_nether'));
+    expect(await freeWorldName(dir, 'Insel')).toBe('Insel-2');
+  });
+
+  it('beiseitelegen lässt den Namen nicht immer länger werden', async () => {
+    const long = 'a'.repeat(40);
+    await fs.mkdir(path.join(dir, `${long}-alt-2026-11-01-1000`));
+    const name = await archiveWorld(dir, `${long}-alt-2026-11-01-1000`, new Date(2026, 10, 28, 9, 5));
+    expect(name).toBe(`${long}-alt-2026-11-28-0905`);
+    expect(WORLD_NAME.test(name!)).toBe(true);
   });
 });

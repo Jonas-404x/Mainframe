@@ -12,7 +12,7 @@ export interface WorldEntry {
 }
 
 /** Ordnernamen, die Mainframe als Welt setzt (wie level-name in server.properties). */
-export const WORLD_NAME = /^[A-Za-z0-9_-]{1,48}$/;
+export const WORLD_NAME = /^[A-Za-z0-9_-]{1,100}$/;
 
 /** Name der Welt aus level.dat (Data.LevelName), sonst null. */
 export async function worldLabel(dir: string): Promise<string | null> {
@@ -31,7 +31,9 @@ export async function worldLabel(dir: string): Promise<string | null> {
 export function worldSlug(raw: string): string {
   const t = raw
     .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/Ä/g, 'Ae').replace(/Ö/g, 'Oe').replace(/Ü/g, 'Ue').replace(/ß/g, 'ss')
-    .normalize('NFKD').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+    .normalize('NFKD').replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
+    // _nether und _the_end gehören zur Welt davor, also nie als eigener Name.
+    .replace(/_(nether|the_end)$/, '-$1');
   return t || 'welt';
 }
 
@@ -105,9 +107,11 @@ export async function archiveWorld(dataDir: string, level: string, now = new Dat
   const present = [];
   for (const d of worldDirs(level)) if (await exists(path.join(dataDir, d))) present.push(d);
   if (present.length === 0) return null;
-  let base = `${level}-alt-${stamp(now)}`;
+  // Eine schon beiseitegelegte Welt bekommt nur einen neuen Zeitstempel, die Namen wachsen nicht immer weiter.
+  const stem = level.replace(OLD, '').slice(0, 60) || 'world';
+  let base = `${stem}-alt-${stamp(now)}`;
   for (let i = 2; (await Promise.all(worldDirs(base).map((d) => exists(path.join(dataDir, d))))).some(Boolean); i++) {
-    base = `${level}-alt-${stamp(now)}-${i}`;
+    base = `${stem}-alt-${stamp(now)}-${i}`;
   }
   for (const d of present) {
     await fs.rename(path.join(dataDir, d), path.join(dataDir, base + d.slice(level.length)));

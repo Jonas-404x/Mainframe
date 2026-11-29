@@ -221,6 +221,16 @@ describe('Minecraft-Welt aus ZIP', () => {
     await expectAbsent();
   });
 
+  it('begrenzt Ordnerzahl und Tiefe, auch bei leeren Einträgen', async () => {
+    await writeZip([{ name: 'level.dat' }, { name: 'a/b/c/' }, { name: 'x/y/' }]);
+    await expect(extractWorld(archive, dest, { maxEntries: 4, maxTotalBytes: 100 }))
+      .rejects.toThrow(/zu viele Ordner/);
+    await expectAbsent();
+    await writeZip([{ name: 'level.dat' }, { name: `${'d/'.repeat(40)}` }]);
+    await expect(extractWorld(archive, dest)).rejects.toThrow(/zu tief/);
+    await expectAbsent();
+  });
+
   it('begrenzt die Summe der Größen im Verzeichnis vor dem Entpacken', async () => {
     await writeZip([{ name: 'level.dat', data: '123' }, { name: 'region/chunk', data: '456' }]);
     await expect(extractWorld(archive, dest, { maxEntries: 2, maxTotalBytes: 5 }))
