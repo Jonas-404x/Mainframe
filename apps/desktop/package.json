@@ -28,6 +28,7 @@
       "main.cjs",
       "preload.cjs",
       "address.cjs",
+      "wol.cjs",
       "offline.html",
       "icon.png"
     ],

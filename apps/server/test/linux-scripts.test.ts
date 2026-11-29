@@ -24,7 +24,7 @@ describe('Linux-Skripte', () => {
   });
 
   it('kennt alle Schritte des Handbetriebs', () => {
-    for (const step of ['grow_root', 'setup_ssh', 'setup_docker', 'setup_node', 'setup_tailscale', 'setup_mainframe', 'setup_hdd', 'setup_samba']) {
+    for (const step of ['grow_root', 'setup_ssh', 'setup_docker', 'setup_node', 'setup_tailscale', 'setup_mainframe', 'setup_hdd', 'setup_samba', 'setup_wol']) {
       expect(setup).toMatch(new RegExp(`^${step}\\(\\)`, 'm'));
     }
   });

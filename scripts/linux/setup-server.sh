@@ -289,6 +289,41 @@ setup_hdd() {
   fi
 }
 
+setup_wol() {
+  log "Wake-on-LAN"
+  local iface
+  iface=$(ip -o route show default | awk '{print $5; exit}')
+  if [[ -z "$iface" ]]; then
+    echo "   Übersprungen: keine Netzwerkkarte mit Standard-Route."
+    return
+  fi
+  if ! ethtool "$iface" 2>/dev/null | grep -q 'Supports Wake-on:.*g'; then
+    ok "$iface kann kein Wake-on-LAN, übersprungen"
+    return
+  fi
+  # Die Karte vergisst die Einstellung bei jedem Start, darum ein kleiner Dienst.
+  if write_if_changed /etc/systemd/system/mainframe-wol.service "[Unit]
+Description=Mainframe: Wake-on-LAN (magic packet) on $iface
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/ethtool -s $iface wol g
+
+[Install]
+WantedBy=multi-user.target"; then
+    systemctl daemon-reload
+    did "mainframe-wol.service geschrieben"
+  fi
+  systemctl enable mainframe-wol >/dev/null 2>&1
+  if ethtool "$iface" | grep -qE '^\s*Wake-on: .*g'; then
+    ok "an auf $iface (im BIOS muss es auch an sein)"
+  else
+    systemctl start mainframe-wol
+    did "an auf $iface (im BIOS muss es auch an sein)"
+  fi
+}
+
 setup_samba() {
   log "Samba (Netzwerkfreigabe)"
   if ! command -v smbd >/dev/null 2>&1; then
@@ -390,6 +425,7 @@ setup_docker
 setup_node
 setup_tailscale
 setup_hdd
+setup_wol
 setup_samba
 setup_mainframe
 [[ $WITH_MONITOR -eq 1 ]] && setup_monitor

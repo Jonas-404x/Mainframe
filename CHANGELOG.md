@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Wake-on-LAN, restart and shutdown (server move, part 3)
+
+- **Restart and shut down the server** in Settings › System › Gerät, with your password (and the 2FA code if on). Mainframe answers first, then the server goes down a second later
+- **Wake-on-LAN status** with the MAC address in the same place
+- **"Server einschalten" in the Windows app**: right-click the tray icon. The app remembers the server's MAC address while the server runs and sends the wake signal to your home network
+- **`scripts/windows/server-einschalten.cmd`**: the same by double-click
+- The setup script turns Wake-on-LAN on at every boot (`mainframe-wol.service`). BIOS steps and phone apps in `docs/wake-on-lan.md`
+
 ### Server setup script (server move, part 2)
 
 - **One command sets up a fresh Ubuntu Server 24.04**: `sudo bash scripts/linux/setup-server.sh --hdd-uuid <UUID>` grows the root volume, turns SSH to key-only (only if you already have a key), installs Docker, Node 24 and Tailscale, mounts the NTFS disk (never formats it) with USB power saving off, prepares Samba and installs Mainframe as a service on port 80
