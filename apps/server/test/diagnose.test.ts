@@ -49,6 +49,7 @@ function engineWith(apps: InstalledApp[] = [installed()], over: Partial<AppEngin
     start: async () => {}, stop: async () => {}, restart: async () => {}, remove: async () => {},
     followLogs: async () => () => {}, values: async () => ({}),
     reconfigure: async () => apps[0]!, exec: async () => '', appDataDir: (id: string) => id,
+    withStopped: async <T>(_id: string, fn: () => Promise<T>) => ({ result: await fn(), wasRunning: false }),
     dockerStatus: async () => ({ ok: true, message: null }), usage: async () => [],
     inspect: async () => ({ containers: [container()], logs: [] }), ...over,
   };

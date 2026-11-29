@@ -31,6 +31,11 @@ export interface AppEngine {
   stop(id: string): Promise<void>;
   restart(id: string): Promise<void>;
   remove(id: string, opts: { deleteData: boolean }): Promise<void>;
+  /**
+   * Stoppt die App (falls nötig), führt fn aus und startet sie wieder, wenn sie lief. Läuft
+   * exklusiv: Start, Stopp, Neustart, Ändern und Entfernen dieser App warten so lange.
+   */
+  withStopped<T>(id: string, fn: () => Promise<T>): Promise<{ result: T; wasRunning: boolean }>;
   followLogs(id: string, onLine: (line: string) => void): Promise<() => void>;
   values(id: string): Promise<Record<string, string>>;
   dockerStatus(): Promise<{ ok: boolean; message: string | null }>;
@@ -176,7 +181,16 @@ export function createAppEngine(deps: {
     if (s.lastError || Boolean(s.stoppedByUser) !== stoppedByUser) await store.save({ ...s, lastError: null, stoppedByUser });
   };
 
-  const reconfiguring = new Map<string, Promise<InstalledApp>>();
+  // Eine Warteschlange pro App für alles, was Container startet oder stoppt.
+  const locks = new Map<string, Promise<unknown>>();
+  const exclusive = <T>(id: string, fn: () => Promise<T>): Promise<T> => {
+    const run = (locks.get(id) ?? Promise.resolve()).catch(() => {}).then(fn);
+    locks.set(id, run);
+    return run;
+  };
+  const doStart = action((d) => compose.start(d), false);
+  const doStop = action((d) => compose.stop(d), true);
+  const doRestart = action((d) => compose.restart(d), false);
   const reconfigureNow = async (id: string, input: Record<string, unknown>): Promise<InstalledApp> => {
     const entry = entryOf(id);
     const old = await installed(id);
@@ -256,10 +270,24 @@ export function createAppEngine(deps: {
 
     reconfigure: (id, input) => {
       // Nacheinander pro App: zwei gleichzeitige Änderungen würden sonst denselben alten Stand lesen.
-      const run = (reconfiguring.get(id) ?? Promise.resolve()).catch(() => {}).then(() => reconfigureNow(id, input));
-      reconfiguring.set(id, run);
-      return run;
+      return exclusive(id, () => reconfigureNow(id, input));
     },
+
+    withStopped: (id, fn) =>
+      exclusive(id, async () => {
+        const before = (await list()).find((a) => a.id === id);
+        if (!before) throw new MainframeError('not_installed', 'Diese App ist nicht installiert.', 404);
+        const wasRunning = before.state === 'running' || before.state === 'restarting';
+        // Auch bei „Fehler“ oder „installiert gerade“ stoppen: erst danach ist sicher nichts mehr am Laufen.
+        if (before.state !== 'stopped') await doStop(id);
+        const after = (await list()).find((a) => a.id === id);
+        if (after && (after.state === 'running' || after.state === 'restarting')) {
+          throw new MainframeError('still_running', 'Die App ließ sich nicht stoppen.', 409);
+        }
+        const result = await fn();
+        if (wasRunning) await doStart(id);
+        return { result, wasRunning };
+      }),
 
     async exec(id, service, args) {
       await installed(id);
@@ -269,11 +297,12 @@ export function createAppEngine(deps: {
 
     appDataDir: (id) => path.join(appDir(id), 'data'),
 
-    start: action((d) => compose.start(d), false),
-    stop: action((d) => compose.stop(d), true),
-    restart: action((d) => compose.restart(d), false),
+    start: (id) => exclusive(id, () => doStart(id)),
+    stop: (id) => exclusive(id, () => doStop(id)),
+    restart: (id) => exclusive(id, () => doRestart(id)),
 
-    async remove(id, opts) {
+    remove: (id, opts) =>
+      exclusive(id, async () => {
       await installed(id);
       await assertDocker();
       const dir = appDir(id);
@@ -284,7 +313,7 @@ export function createAppEngine(deps: {
         await store.remove(id);
         await fs.rm(path.join(dir, 'docker-compose.yml'), { force: true });
       }
-    },
+    }),
 
     async followLogs(id, onLine) {
       await installed(id);

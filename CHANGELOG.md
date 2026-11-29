@@ -16,6 +16,17 @@
 - **Safe to run again**: every step checks first; a second run changes nothing. Running it again also updates Mainframe
 - Server monitor (`--with-monitor`) and firewall (`--with-firewall`) only when you ask for them. See `docs/server-setup.md`
 
+### Minecraft server, part 2 (panel with its own sidebar)
+
+- **The Minecraft tab has its own sidebar** like a paid host: Server (Übersicht, Konsole), Welt (Welten), Inhalte (Mods), Einstellungen (Aussehen, Eigenschaften, Software). Coming parts (Spieler, Backups, Zeitpläne, Dateien, Discord) are shown greyed out. Every page has its own address (`/minecraft/eigenschaften`, …); on a phone the sidebar becomes a swipeable row. Start, stop and restart sit at the top of every page
+- **Übersicht**: the entry as it looks in the game's server list (icon, description in colour, players), the address with copy button and tiles for players, TPS, RAM and uptime
+- **Aussehen**: edit the description (MOTD) with buttons for the 16 colours and bold/italic/underline/strikethrough/reset, typed as `&` and stored as `§`, live preview, six templates, max. two lines of 120 characters. Server icon: drop or pick any image, the browser crops it square and scales it to 64 × 64 PNG; the server only accepts a real 64 × 64 PNG up to 256 KB
+- **Eigenschaften**: max. players, game mode, difficulty, hardcore, whitelist, allow flight, view and simulation distance, spawn protection and pause-when-empty, written straight into `server.properties` (comments, order and unknown keys stay; unknown keys or values out of range are rejected and the file is left alone). A bar says when a restart is needed
+- **Spielregeln** (while the server runs, applied at once via RCON): PvP, keep inventory, day-night cycle, weather, mob griefing, monster spawning, fall damage, instant respawn, death messages, TNT, sleeping players percentage
+- **Welten**: current world with size, "Neue Welt erzeugen" with an optional seed. The old world is never deleted: it is renamed to `world-alt-<date>` (with Nether and End) and listed; a running server is stopped and started again
+- **Software**: type, version, RAM and perf mods as a page instead of a dialog, plus a danger zone to delete the server. Deleting the world as well needs an extra tick and typing `LÖSCHEN`
+- Files in the container-owned data folder are written through one helper (no symlinked folder, random temp file, rename, owner set to the folder's owner)
+
 ### Network share (server move, part 1)
 
 - **The server's disk in the Windows Explorer**: Settings › Netzwerk › Netzwerkfreigabe shares one folder, `/mnt/hdd/Mainframe`, as `\\<server>\Mainframe`. Your other folders on the disk stay invisible

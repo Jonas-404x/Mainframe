@@ -46,7 +46,7 @@ function Inside({ socketFactory, onLoggedOut }: { socketFactory: (url: string) =
             <Route path="/apps" element={<Apps />} />
             <Route path="/dienste/*" element={<Services />} />
             <Route path="/details/:metric" element={<Details />} />
-            <Route path="/minecraft" element={<Minecraft />} />
+            <Route path="/minecraft/*" element={<Minecraft />} />
             <Route path="/settings/*" element={<SettingsLayout onLoggedOut={onLoggedOut} />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

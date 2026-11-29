@@ -379,3 +379,23 @@ export interface PowerInfo {
   available: boolean;
   wol: { iface: string; mac: string; broadcast: string; supported: boolean; enabled: boolean } | null;
 }
+
+export interface MinecraftStatus {
+  online: number | null;
+  max: number | null;
+  tps: number | null;
+  startedAt: string | null;
+  /** Eigenschaften oder Icon wurden geändert und wirken erst nach einem Neustart. */
+  restartNeeded: boolean;
+}
+
+export interface MinecraftWorld {
+  name: string;
+  size: number;
+}
+
+export interface MinecraftWorlds {
+  current: MinecraftWorld | null;
+  old: MinecraftWorld[];
+  seed: string;
+}

@@ -16,26 +16,30 @@ const repoRoot = path.resolve(import.meta.dirname, '../../..');
 class FakeCompose implements ComposeRunner {
   calls: string[] = [];
   execResult: string | Error = 'ok';
+  execFn: ((args: string[]) => string) | null = null;
   async up(dir: string, opts?: { noStart?: boolean }) { this.calls.push(`up${opts?.noStart ? ' --no-start' : ''}`); }
   async down() { this.calls.push('down'); }
-  async start() { this.calls.push('start'); }
-  async stop() { this.calls.push('stop'); }
+  /** Fake-Docker-Zustand: Start/Stopp ändern ihn wie echte Container. */
+  state: { running: boolean } | null = null;
+  async start() { this.calls.push('start'); if (this.state) this.state.running = true; }
+  async stop() { this.calls.push('stop'); if (this.state) this.state.running = false; }
   async restart() { this.calls.push('restart'); }
   async exec(_dir: string, service: string, args: string[]) {
     this.calls.push(`exec ${service} ${JSON.stringify(args)}`);
+    if (this.execFn) return this.execFn(args);
     if (this.execResult instanceof Error) throw this.execResult;
     return this.execResult;
   }
 }
 
-function fakeDocker(state: { running: boolean }): DockerStatus {
+function fakeDocker(state: { running: boolean; startedAt?: string }): DockerStatus {
   return {
     ping: async () => true,
     containersByApp: async () => new Map(state.running ? [['minecraft', [{ state: 'running' }]]] : []),
     followLogs: async () => () => {},
     usage: async () => new Map(),
     df: async () => ({ Containers: [], Volumes: [] }),
-    inspect: async () => ({ containers: [], logs: [] }),
+    inspect: async () => ({ containers: state.startedAt ? [{ name: 'mc', state: 'running', health: null, restartCount: 0, exitCode: 0, oomKilled: false, startedAt: state.startedAt, ports: [] }] : [], logs: [] }),
   };
 }
 
@@ -50,11 +54,17 @@ const fakeFetch = (async (url: string | URL) => {
 
 let dataRoot: string;
 beforeEach(() => { dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-mc-')); });
-afterEach(() => fs.rmSync(dataRoot, { recursive: true, force: true }));
+// Jede App hat Timer (Insights, Hub): ohne close() stauen sie sich und spätere Tests laufen in den Timeout.
+const openApps: { close(): Promise<unknown> }[] = [];
+afterEach(async () => {
+  await Promise.all(openApps.splice(0).map((a) => a.close().catch(() => {})));
+  fs.rmSync(dataRoot, { recursive: true, force: true });
+});
 
 async function setup(opts: { install?: Record<string, unknown> | null } = {}) {
   const compose = new FakeCompose();
-  const state = { running: true };
+  const state: { running: boolean; startedAt?: string } = { running: true };
+  compose.state = state;
   const engine = createAppEngine({
     config: testConfig({ dataRoot }),
     catalog: await loadCatalog(path.join(repoRoot, 'catalog')),
@@ -64,6 +74,7 @@ async function setup(opts: { install?: Record<string, unknown> | null } = {}) {
   });
   const plugin = registerMinecraft(engine, { fetchImpl: fakeFetch, lanAddress: () => '192.168.1.20' });
   const app = await buildApp(testDeps({ config: testConfig({ dataRoot }), engine, plugins: [plugin] }));
+  openApps.push(app);
   const cookie = await setupAndLogin(app);
   if (opts.install !== null) await engine.install('minecraft', opts.install ?? { eula: true });
   return { app, cookie, compose, state, engine };
@@ -169,5 +180,177 @@ describe('Minecraft-Routen', () => {
     res = await app.inject({ method: 'PUT', url: '/api/minecraft/settings', headers: { cookie }, payload: { version: '26.2' } });
     expect(res.statusCode).toBe(400);
     expect(res.json().message).toBe('Ältere Versionen können deine Welt kaputt machen.');
+  });
+});
+
+describe('Minecraft Teil 2', () => {
+  const dataDir = () => path.join(dataRoot, 'apps', 'minecraft', 'data');
+  const propsPath = () => path.join(dataDir(), 'server.properties');
+  const png = (w: number, h: number) => {
+    const b = Buffer.alloc(40);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
+    b.writeUInt32BE(13, 8);
+    b.write('IHDR', 12, 'ascii');
+    b.writeUInt32BE(w, 16);
+    b.writeUInt32BE(h, 20);
+    return b;
+  };
+
+  it('liest und schreibt server.properties, Kommentare bleiben', async () => {
+    const { app, cookie } = await setup();
+    fs.mkdirSync(dataDir(), { recursive: true });
+    fs.writeFileSync(propsPath(), '#Minecraft server properties\nmotd=A Minecraft Server\nmax-players=20\nrcon.port=25575\n');
+    let res = await app.inject({ method: 'GET', url: '/api/minecraft/properties', headers: { cookie } });
+    expect(res.json()).toEqual({ values: { motd: 'A Minecraft Server', 'max-players': '20' }, restartNeeded: false });
+    res = await app.inject({ method: 'PUT', url: '/api/minecraft/properties', headers: { cookie }, payload: { motd: '§6Hallo: ü', 'max-players': 8 } });
+    expect(res.json()).toEqual({ restartNeeded: true });
+    expect(fs.readFileSync(propsPath(), 'utf8')).toBe('#Minecraft server properties\nmotd=\\u00A76Hallo\\: \\u00FC\nmax-players=8\nrcon.port=25575\n');
+  });
+
+  it('weist unbekannte Schlüssel und falsche Werte ab und lässt die Datei in Ruhe', async () => {
+    const { app, cookie } = await setup();
+    fs.mkdirSync(dataDir(), { recursive: true });
+    fs.writeFileSync(propsPath(), 'max-players=20\n');
+    for (const payload of [{ 'rcon.password': 'x' }, { 'max-players': 0 }, { 'max-players': 8, gamemode: 'god' }]) {
+      const res = await app.inject({ method: 'PUT', url: '/api/minecraft/properties', headers: { cookie }, payload });
+      expect(res.statusCode).toBe(400);
+    }
+    expect(fs.readFileSync(propsPath(), 'utf8')).toBe('max-players=20\n');
+  });
+
+  it('Neustart-Hinweis verschwindet nach einem Start', async () => {
+    const { app, cookie, state } = await setup();
+    state.startedAt = new Date(Date.now() - 60_000).toISOString();
+    await app.inject({ method: 'PUT', url: '/api/minecraft/properties', headers: { cookie }, payload: { hardcore: true } });
+    expect((await app.inject({ method: 'GET', url: '/api/minecraft/status', headers: { cookie } })).json().restartNeeded).toBe(true);
+    state.startedAt = new Date(Date.now() + 1000).toISOString();
+    expect((await app.inject({ method: 'GET', url: '/api/minecraft/status', headers: { cookie } })).json().restartNeeded).toBe(false);
+  });
+
+  it('nimmt nur ein PNG mit 64 × 64 als Icon', async () => {
+    const { app, cookie } = await setup();
+    const put = (body: Buffer) => app.inject({ method: 'PUT', url: '/api/minecraft/icon', headers: { cookie, 'content-type': 'application/octet-stream' }, payload: body });
+    expect((await put(png(32, 32))).statusCode).toBe(400);
+    expect((await put(Buffer.from('kein bild'))).statusCode).toBe(400);
+    expect((await put(png(64, 64))).statusCode).toBe(204);
+    const got = await app.inject({ method: 'GET', url: '/api/minecraft/icon', headers: { cookie } });
+    expect(got.headers['content-type']).toBe('image/png');
+    expect(got.rawPayload.equals(png(64, 64))).toBe(true);
+    expect((await app.inject({ method: 'DELETE', url: '/api/minecraft/icon', headers: { cookie } })).statusCode).toBe(204);
+    expect((await app.inject({ method: 'GET', url: '/api/minecraft/icon', headers: { cookie } })).statusCode).toBe(404);
+  });
+
+  it('liest und setzt Spielregeln, aber nur wenn der Server läuft', async () => {
+    const { app, cookie, compose, state } = await setup();
+    compose.execFn = (args) => {
+      const parts = args[1].split(' ');
+      if (parts[0] !== 'gamerule' || parts.length !== 2) return 'ok';
+      return `Game rule ${parts[1]} is currently set to ${parts[1].endsWith('percentage') ? '100' : 'false'}\u001b[0m`;
+    };
+    let res = await app.inject({ method: 'GET', url: '/api/minecraft/gamerules', headers: { cookie } });
+    expect(res.json()).toMatchObject({ pvp: 'false', keep_inventory: 'false', players_sleeping_percentage: '100' });
+    res = await app.inject({ method: 'PUT', url: '/api/minecraft/gamerules', headers: { cookie }, payload: { name: 'keep_inventory', value: true } });
+    expect(res.json()).toEqual({ name: 'keep_inventory', value: 'true' });
+    expect(compose.calls.at(-1)).toBe('exec minecraft ["rcon-cli","gamerule keep_inventory true"]');
+    res = await app.inject({ method: 'PUT', url: '/api/minecraft/gamerules', headers: { cookie }, payload: { name: 'stop; op x', value: true } });
+    expect(res.statusCode).toBe(400);
+    state.running = false;
+    res = await app.inject({ method: 'PUT', url: '/api/minecraft/gamerules', headers: { cookie }, payload: { name: 'pvp', value: false } });
+    expect(res.statusCode).toBe(409);
+    expect((await app.inject({ method: 'GET', url: '/api/minecraft/gamerules', headers: { cookie } })).statusCode).toBe(409);
+  });
+
+  it('liefert Spieler und TPS im Status', async () => {
+    const { app, cookie, compose, state } = await setup();
+    compose.execFn = (args) => (args[1] === 'list'
+      ? 'There are 2 of a max of 20 players online: a, b'
+      : 'The game is running normallyTarget tick rate: 20.0 per second.\u001b[0mAverage time per tick: 100.0ms (Target: 50.0ms)');
+    let res = await app.inject({ method: 'GET', url: '/api/minecraft/status', headers: { cookie } });
+    expect(res.json()).toMatchObject({ online: 2, max: 20, tps: 10 });
+    state.running = false;
+    res = await app.inject({ method: 'GET', url: '/api/minecraft/status', headers: { cookie } });
+    expect(res.json()).toEqual({ online: null, max: null, tps: null, startedAt: null, restartNeeded: false });
+  });
+
+  it('neue Welt: stoppt, legt die alte beiseite, setzt den Seed und startet wieder', async () => {
+    const { app, cookie, compose } = await setup();
+    fs.mkdirSync(path.join(dataDir(), 'world'), { recursive: true });
+    fs.writeFileSync(path.join(dataDir(), 'world', 'level.dat'), 'alt');
+    fs.writeFileSync(propsPath(), 'level-name=world\nlevel-seed=\n');
+    compose.calls = [];
+    const res = await app.inject({ method: 'POST', url: '/api/minecraft/world/new', headers: { cookie }, payload: { seed: '12345' } });
+    expect(res.statusCode).toBe(200);
+    const { archived, started } = res.json();
+    expect(started).toBe(true);
+    expect(archived).toMatch(/^world-alt-\d{4}-\d{2}-\d{2}-\d{4}$/);
+    expect(fs.readFileSync(path.join(dataDir(), archived, 'level.dat'), 'utf8')).toBe('alt');
+    expect(fs.existsSync(path.join(dataDir(), 'world'))).toBe(false);
+    expect(fs.readFileSync(propsPath(), 'utf8')).toBe('level-name=world\nlevel-seed=12345\n');
+    expect(compose.calls).toEqual(['stop', 'start']);
+    const worlds = (await app.inject({ method: 'GET', url: '/api/minecraft/worlds', headers: { cookie } })).json();
+    expect(worlds).toMatchObject({ current: null, old: [{ name: archived, size: 3 }], seed: '12345' });
+  });
+
+  it('neue Welt bei gestopptem Server bleibt gestoppt', async () => {
+    const { app, cookie, compose, state, engine } = await setup();
+    await engine.stop('minecraft');
+    state.running = false;
+    compose.calls = [];
+    const res = await app.inject({ method: 'POST', url: '/api/minecraft/world/new', headers: { cookie }, payload: {} });
+    expect(res.json()).toEqual({ archived: null, started: false });
+    expect(compose.calls).toEqual([]);
+  });
+
+  it('zwei gleichzeitige Speicherungen gehen beide durch', async () => {
+    const { app, cookie } = await setup();
+    fs.mkdirSync(dataDir(), { recursive: true });
+    fs.writeFileSync(propsPath(), 'motd=alt\nmax-players=20\n');
+    await Promise.all([
+      app.inject({ method: 'PUT', url: '/api/minecraft/properties', headers: { cookie }, payload: { motd: 'neu' } }),
+      app.inject({ method: 'PUT', url: '/api/minecraft/properties', headers: { cookie }, payload: { 'max-players': 5 } }),
+    ]);
+    expect(fs.readFileSync(propsPath(), 'utf8')).toBe('motd=neu\nmax-players=5\n');
+  });
+
+  it('schreibt nichts, wenn server.properties nicht lesbar ist', async () => {
+    const { app, cookie } = await setup();
+    fs.mkdirSync(propsPath(), { recursive: true }); // ein Ordner statt einer Datei
+    const res = await app.inject({ method: 'PUT', url: '/api/minecraft/properties', headers: { cookie }, payload: { motd: 'x' } });
+    expect(res.statusCode).toBeGreaterThanOrEqual(400);
+    expect(fs.statSync(propsPath()).isDirectory()).toBe(true);
+  });
+
+  it.skipIf(process.platform === 'win32')('liefert kein Icon über einen Symlink aus', async () => {
+    const { app, cookie } = await setup();
+    fs.mkdirSync(dataDir(), { recursive: true });
+    const secret = path.join(dataRoot, 'geheim.txt');
+    fs.writeFileSync(secret, 'geheim');
+    fs.symlinkSync(secret, path.join(dataDir(), 'server-icon.png'));
+    const res = await app.inject({ method: 'GET', url: '/api/minecraft/icon', headers: { cookie } });
+    expect(res.statusCode).toBe(400);
+    expect(res.body).not.toContain('geheim');
+  });
+
+  it('ein Start wartet, bis die neue Welt fertig ist', async () => {
+    const { app, cookie, compose } = await setup();
+    fs.mkdirSync(path.join(dataDir(), 'world'), { recursive: true });
+    const starts: boolean[] = [];
+    const stop = compose.stop.bind(compose);
+    const start = compose.start.bind(compose);
+    compose.stop = async () => { await new Promise((r) => setTimeout(r, 80)); await stop(); };
+    // Merkt bei jedem Start, ob die alte Welt noch am alten Platz liegt.
+    compose.start = async () => { starts.push(fs.existsSync(path.join(dataDir(), 'world'))); await start(); };
+    const world = app.inject({ method: 'POST', url: '/api/minecraft/world/new', headers: { cookie }, payload: {} });
+    await new Promise((r) => setTimeout(r, 20));
+    const other = app.inject({ method: 'POST', url: '/api/apps/minecraft/start', headers: { cookie } });
+    await Promise.all([world, other]);
+    // Kein Start, solange die alte Welt noch verschoben wird.
+    expect(starts).toEqual([false, false]);
+  });
+
+  it('lehnt einen zu langen Seed ab', async () => {
+    const { app, cookie } = await setup();
+    const res = await app.inject({ method: 'POST', url: '/api/minecraft/world/new', headers: { cookie }, payload: { seed: 'x'.repeat(65) } });
+    expect(res.statusCode).toBe(400);
   });
 });
