@@ -1,8 +1,10 @@
 const { app, BrowserWindow, ipcMain, Menu, Tray, shell } = require('electron');
+const net = require('node:net');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { normalizeAddress } = require('./address.cjs');
+const { parseMac, sendWake } = require('./wol.cjs');
 
 const icon = path.join(__dirname, 'icon.png');
 const offlineFile = path.join(__dirname, 'offline.html');
@@ -29,7 +31,9 @@ function readConfig() {
   return {
     address: normalizeAddress(saved.address) || 'http://localhost:8787',
     window: saved.window || {},
-    hideNoticeShown: saved.hideNoticeShown === true
+    hideNoticeShown: saved.hideNoticeShown === true,
+    // MAC und Broadcast des Servers für „Server einschalten“, gemerkt, solange er lief.
+    wake: saved.wake && parseMac(saved.wake.mac) && net.isIPv4(saved.wake.broadcast) ? saved.wake : null
   };
 }
 
@@ -225,6 +229,14 @@ function createWindow() {
     if (isMainFrame && code !== -3 && isServerUrl(url) && !editingAddress && !quitting) showOffline();
   });
   contents.on('will-prevent-unload', (event) => event.preventDefault());
+  // Nach dem Laden und nach Seitenwechseln in der App (z. B. direkt nach dem Anmelden).
+  const learnWake = () => {
+    if (!config.wake && isServerUrl(contents.getURL())) void rememberWake(contents.session);
+  };
+  contents.on('did-finish-load', () => {
+    if (isServerUrl(contents.getURL())) void rememberWake(contents.session);
+  });
+  contents.on('did-navigate-in-page', learnWake);
   mainWindow.on('close', (event) => {
     rememberWindow();
     if (quitting) return;
@@ -242,15 +254,46 @@ function createWindow() {
   });
 }
 
-function createTray() {
-  tray = new Tray(icon);
-  tray.setToolTip('Mainframe');
+/** Liest MAC und Broadcast vom Server (mit der Anmeldung des Fensters). Fehler lassen das Gemerkte stehen. */
+async function rememberWake(session) {
+  try {
+    const res = await session.fetch(`${config.address}/api/system/power`, { credentials: 'include' });
+    if (!res.ok) return;
+    const wol = (await res.json())?.wol;
+    if (!wol || !parseMac(wol.mac) || !net.isIPv4(wol.broadcast)) return;
+    if (config.wake?.mac === wol.mac && config.wake?.broadcast === wol.broadcast) return;
+    config.wake = { mac: wol.mac, broadcast: wol.broadcast };
+    saveConfig();
+    updateTrayMenu();
+  } catch {
+    // Offline oder abgemeldet: beim nächsten Laden noch einmal.
+  }
+}
+
+async function wakeServer() {
+  if (!config.wake) return;
+  try {
+    await sendWake(config.wake.mac, [config.wake.broadcast, '255.255.255.255']);
+    tray.displayBalloon({ icon, title: 'Mainframe', content: 'Weck-Signal geschickt. Der Server braucht etwa eine Minute.' });
+  } catch {
+    tray.displayBalloon({ icon, title: 'Mainframe', content: 'Das Weck-Signal ließ sich nicht schicken. Ist der PC im Heimnetz?' });
+  }
+}
+
+function updateTrayMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Öffnen', click: showWindow },
+    { label: 'Server einschalten', enabled: Boolean(config.wake), click: () => void wakeServer() },
     { label: 'Adresse ändern …', click: () => { showOffline(true); showWindow(); } },
     { type: 'separator' },
     { label: 'Beenden', click: () => app.quit() }
   ]));
+}
+
+function createTray() {
+  tray = new Tray(icon);
+  tray.setToolTip('Mainframe');
+  updateTrayMenu();
   tray.on('click', showWindow);
 }
 

@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Wake-on-LAN, restart and shutdown (server move, part 3)
+
+- **Restart and shut down the server** in Settings › System › Gerät, with your password (and the 2FA code if on). Mainframe answers first, then the server goes down a second later
+- **Wake-on-LAN status** with the MAC address in the same place
+- **"Server einschalten" in the Windows app**: right-click the tray icon. The app remembers the server's MAC address while the server runs and sends the wake signal to your home network
+- **`scripts/windows/server-einschalten.cmd`**: the same by double-click
+- The setup script turns Wake-on-LAN on at every boot (`mainframe-wol.service`). BIOS steps and phone apps in `docs/wake-on-lan.md`
+
+### Server setup script (server move, part 2)
+
+- **One command sets up a fresh Ubuntu Server 24.04**: `sudo bash scripts/linux/setup-server.sh --hdd-uuid <UUID>` grows the root volume, turns SSH to key-only (only if you already have a key), installs Docker, Node 24 and Tailscale, mounts the NTFS disk (never formats it) with USB power saving off, prepares Samba and installs Mainframe as a service on port 80
+- **Safe to run again**: every step checks first; a second run changes nothing. Running it again also updates Mainframe
+- Server monitor (`--with-monitor`) and firewall (`--with-firewall`) only when you ask for them. See `docs/server-setup.md`
+
 ### Minecraft server, part 2 (panel with its own sidebar)
 
 - **The Minecraft tab has its own sidebar** like a paid host: Server (Übersicht, Konsole), Welt (Welten), Inhalte (Mods), Einstellungen (Aussehen, Eigenschaften, Software). Coming parts (Spieler, Backups, Zeitpläne, Dateien, Discord) are shown greyed out. Every page has its own address (`/minecraft/eigenschaften`, …); on a phone the sidebar becomes a swipeable row. Start, stop and restart sit at the top of every page

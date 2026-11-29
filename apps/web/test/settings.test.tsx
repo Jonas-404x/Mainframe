@@ -169,9 +169,9 @@ describe('Einstellungen', () => {
 
   it('sperrt Funktionen, die es nur auf dem Server gibt', async () => {
     renderAt('/settings/system');
-    expect(await screen.findByRole('button', { name: 'Neu starten' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Herunterfahren' })).toBeDisabled();
-    expect(screen.getAllByText('Nur auf dem Server').length).toBeGreaterThan(0);
+    expect(await screen.findByRole('button', { name: 'Neu starten…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Herunterfahren…' })).toBeDisabled();
+    expect((await screen.findAllByText('Nur auf dem Server')).length).toBeGreaterThan(0);
   });
 
   it('richtet die Zwei-Faktor-Anmeldung mit QR-Code ein und zeigt die Wiederherstellungs-Codes', async () => {

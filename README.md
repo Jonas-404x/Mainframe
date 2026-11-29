@@ -19,6 +19,7 @@
 - **Optional AI hints** (Google Gemini, free tier): a plain-language headline, a guess why an app keeps crashing, patterns like "restarts every night at 3" and what happened overnight; scrubbed of IPs and device names, capped per day, and without a key everything works as before
 - **CPU, RAM and disk per app**, so you see which app eats your server
 - **Windows app**: Mainframe in its own window with the logo in the taskbar (the phone keeps the web app)
+- **Wake-on-LAN**: shut the server down in Mainframe and switch it on again from the Windows app or your phone ([setup](docs/wake-on-lan.md))
 - **Network share**: one folder of the server's disk as a drive in the Windows Explorer, switched on with a wizard ([setup](docs/network-share.md))
 - **Server monitor**: a screen on the server shows a full-screen terminal-style status view that flashes red when something breaks, watch only ([setup](docs/server-monitor.md))
 - **Command palette**: hit `Ctrl+K` and do anything in a second
@@ -41,6 +42,10 @@ Node 24 + TypeScript, Fastify, React, Docker Compose. Every service runs in its 
 5. **Minecraft**: server with live console and mods ✓, panel with appearance, properties, game rules and new worlds ✓, playit.gg, players, stats, backups, file manager, Discord
 6. **Notifications and backups**: push via ntfy and Discord, automatic backups
 7. **Discord bot**, 8. **more apps**, 9. **Claude on the server** (assistant inside Mainframe), 10. **AI farm** (agents that work on projects on their own)
+
+## Install on a server
+
+On Ubuntu Server 24.04: clone to `/opt/mainframe` and run `sudo bash scripts/linux/setup-server.sh`. Details in [docs/server-setup.md](docs/server-setup.md).
 
 ## Development
 

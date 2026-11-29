@@ -374,6 +374,12 @@ export interface MinecraftMod {
   size: number;
 }
 
+/** Wake-on-LAN und Strom (Teil 4). wol ist null am Windows-PC oder ohne Netzwerkkarte. */
+export interface PowerInfo {
+  available: boolean;
+  wol: { iface: string; mac: string; broadcast: string; supported: boolean; enabled: boolean } | null;
+}
+
 export interface MinecraftStatus {
   online: number | null;
   max: number | null;

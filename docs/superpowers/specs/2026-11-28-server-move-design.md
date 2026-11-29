@@ -194,3 +194,105 @@ and password on disable. Manual check on the server and from the real Windows 11
 
 - Exact UI copy and layout of the wizard, within the existing settings style.
 - Whether the status lives in `system/info` or its own route (own route is the default above).
+
+## 2. Ubuntu setup script
+
+### Intent
+
+The server was set up by hand on 2026-11-28. If the SSD dies or a new box arrives, the admin (a
+Linux beginner) must get back to the same state with one command, without remembering anything.
+
+### Goals
+
+- `sudo bash scripts/linux/setup-server.sh [options]` on a fresh Ubuntu Server 24.04 reproduces the
+  manual setup. Run again, it changes nothing that is already right (idempotent).
+- Every step checks first, prints one line, and only changes what is missing.
+
+### Non-goals / anti-goals
+
+- Never formats, repartitions or writes to the HDD. It only adds the fstab line and mounts.
+- Never locks the admin out: SSH goes key-only only when the invoking user already has an
+  `authorized_keys` entry; the firewall (if ever enabled) allows SSH before it is switched on.
+- No passwordless sudo. It was set by hand for convenience and stays a manual choice.
+- No secrets in the script or repo (repo is public).
+
+### Steps (in order)
+
+1. Preflight: root, Ubuntu 24.04 (warn otherwise), `apt-get update`, base tools
+   (`ca-certificates curl git gnupg ethtool`).
+2. Root LV takes the whole SSD: `lvextend -r -l +100%FREE` on the LV behind `/`, only if its VG
+   has free space.
+3. SSH key-only: `/etc/ssh/sshd_config.d/10-keys-only.conf` (`PasswordAuthentication no`,
+   `KbdInteractiveAuthentication no`, `PermitRootLogin no`), checked with `sshd -t`, then reload.
+4. Docker CE from download.docker.com (keyring `/etc/apt/keyrings/docker.asc`), with the compose
+   and buildx plugins; enabled.
+5. Node 24 from NodeSource (`setup_24.x`), only if `node -v` is not v24.
+6. Tailscale from tailscale.com's install script; `tailscaled` enabled. If not logged in, the last
+   step runs `tailscale up --hostname=<hostname>` and the admin opens the printed link himself.
+7. Mainframe: `/opt/mainframe` (clone of the public repo if missing; an existing checkout is only
+   fast-forwarded when its tree is clean), `npm ci`, `npm run build -w apps/web`, data dir
+   `/srv/mainframe`, `mainframe.service` (content as in the background: port 80, data root, web
+   dist, `Restart=always`, after `docker.service`). Restarted only when the unit or code changed.
+8. HDD (only with `--hdd-uuid <UUID>`): the UUID must exist and be NTFS; mount point `/mnt/hdd`
+   (`--hdd-mount`); fstab line `UUID=<uuid> <mount> ntfs3 defaults,nofail,x-systemd.device-timeout=10s,uid=1000,gid=1000,umask=022 0 0`
+   added once; `mount <mount>`. A udev rule turns off USB autosuspend for exactly that disk's
+   USB device (vendor/product read with `udevadm`), as the Frame spec asks.
+9. Samba (section 1).
+10. Server monitor only with `--with-monitor` (calls `mainframe-monitor.sh`). Off by default: the
+    admin turned it off because Chromium and Ubuntu Frame cost about one CPU core.
+11. Firewall (`ufw`) only with `--with-firewall`, decided separately with the admin.
+
+### Approaches
+
+1. **One idempotent bash script (picked).** Ubuntu ships bash; a beginner can read it; matches the
+   existing `mainframe-monitor.sh`.
+2. cloud-init / Ansible: more robust, but a new tool to learn and install for one box.
+
+### Testing
+
+`bash -n` and, where installed, `shellcheck` from the test suite. Real check: run it on the server
+twice; the second run reports every step as already done and restarts nothing.
+
+## 3. Wake-on-LAN, restart and shutdown
+
+### Intent
+
+The admin wants to switch the server off when it is not needed and on again without walking to
+it: from the PC (Windows app or a double-click script) and from the phone. Restart and shutdown
+live in Mainframe (Settings › System), behind the admin password (approved 2026-11-29).
+
+### Constraints
+
+- NIC: Realtek RTL8111 (`r8169`), supports `g` (magic packet). Today `Wake-on: d` (off), and the
+  setting is lost on every boot unless set again.
+- The BIOS (Dell OptiPlex) must allow it once: "Wake on LAN" = "LAN only", "Deep Sleep Control"
+  off. Only the admin can do that, at the server.
+- The main PC is woken by its own Wi-Fi plug; no Wake-on-LAN for it.
+- MAC addresses never go into the repo.
+
+### Design
+
+- **Setup script** step `setup_wol`: interface of the default route; if `ethtool` lists `g` under
+  "Supports Wake-on", it writes `mainframe-wol.service` (oneshot, `ethtool -s <iface> wol g`,
+  after `network.target`) and enables it now. Without support it says so and skips.
+- **Server:** `GET /api/system/power` → `{ available, wol: { iface, mac, broadcast, supported,
+  enabled } | null }` (read live with `ethtool`). `POST /api/system/power { action: 'reboot' |
+  'poweroff', password, code? }`: admin password + second factor if on, rate limit 5/min, event
+  `warn` („Server wird neu gestartet“ / „Server wird heruntergefahren“), answers 202, then runs
+  `systemctl reboot|poweroff` after 1 s. Refused with 409 when not on the Linux server.
+- **Web, Settings › System › Gerät:** row „Wake-on-LAN“ (An / Aus – Setup-Skript ausführen /
+  Nicht unterstützt) with MAC; „Neu starten…“ and „Herunterfahren…“ via `ConfirmWithPassword`.
+- **Windows app:** after a page from the server loaded, the main process reads
+  `/api/system/power` with the window's session and stores `{ mac, broadcast }` in its config.
+  Tray item „Server einschalten“ (enabled once a MAC is stored) sends the magic packet (6×0xFF +
+  16× MAC, UDP port 9) to the LAN broadcast and to 255.255.255.255, then shows a balloon. No new
+  bridge into the remote page.
+- **PC script** `scripts/windows/server-einschalten.cmd` (+ `.ps1`): same packet; MAC from the
+  Windows app's config, or `-Mac`.
+- **Phone:** docs name a free Wake-on-LAN app; works in the home Wi-Fi.
+
+### Testing
+
+Unit: ethtool parsing, magic packet bytes, broadcast address, power route auth/rate limit/409,
+desktop packet + UDP send to a local socket. Manual: shut down from Mainframe, wake from the
+Windows app.
