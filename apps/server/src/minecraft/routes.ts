@@ -10,7 +10,7 @@ import fs from 'node:fs/promises';
 import { atomicWrite, readRegular } from './files.ts';
 import { GAME_RULES, isPng64, parseGameRule, parseList, parseProperties, parseTps, updateProperties, validateGameRule, validateProperties, EDITABLE_PROPERTIES } from './props.ts';
 import { archiveWorld, listWorlds } from './worlds.ts';
-import { actionCommands, commandFailed, createSkinCache, isPlayerName, isUuid, listPlayers, parseListUuids, PLAYER_ACTIONS, readStats } from './players.ts';
+import { actionCommands, commandFailed, createSkinCache, isPlayerName, isUuid, listPlayers, parseListUuids, PLAYER_ACTIONS, readStats, safeLevelName } from './players.ts';
 import type { MinecraftPlayerAction, MinecraftPlayers } from '@mainframe/shared';
 import { USER_AGENT } from './logic.ts';
 
@@ -280,12 +280,7 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
       }
     });
 
-    const levelName = async () => {
-      const level = parseProperties(await readProps()).get('level-name') || 'world';
-      // Weltname landet in einem Pfad: Leerzeichen gehen, Pfadtrenner und „..“ nicht.
-      if (/[\/]/.test(level) || level.includes('\\') || level.includes('\u0000') || level === '.' || level === '..') throw new MainframeError('invalid_input', 'Der Weltname in server.properties ist ungewöhnlich, so lese ich da nichts.', 400);
-      return level;
-    };
+    const levelName = async () => safeLevelName(parseProperties(await readProps()).get('level-name'));
 
     app.get('/api/minecraft/players', async (): Promise<MinecraftPlayers> => {
       const me = await installedApp();

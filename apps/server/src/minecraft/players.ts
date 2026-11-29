@@ -140,6 +140,34 @@ export async function listPlayers(dataDir: string, level: string, online: NamedU
   return [...byUuid.values()].sort((a, b) => Number(b.online) - Number(a.online) || (b.lastSeen ?? '').localeCompare(a.lastSeen ?? '') || a.name.localeCompare(b.name));
 }
 
+/** level-name aus server.properties. Der Name landet in einem Pfad: Leerzeichen gehen, Pfadtrenner und „..“ nicht. */
+export function safeLevelName(level: string | undefined): string {
+  const name = level || 'world';
+  if (/[\/\\\0]/.test(name) || name === '.' || name === '..') {
+    throw new MainframeError('invalid_input', 'Der Weltname in server.properties ist ungewöhnlich, so lese ich da nichts.', 400);
+  }
+  return name;
+}
+
+const MAX_STAT_FILES = 500;
+
+/** Statistik aller Spieler, die schon mal da waren (für Bestenlisten). Höchstens 500 Dateien. */
+export async function readAllStats(dataDir: string, level: string): Promise<{ name: string; uuid: string; stats: MinecraftPlayerStats }[]> {
+  const dir = path.join(dataDir, level, 'stats');
+  const files = (await fs.readdir(dir).catch(() => [] as string[]))
+    .filter((f) => f.endsWith('.json') && isUuid(f.slice(0, -5)))
+    .slice(0, MAX_STAT_FILES);
+  const names = new Map((await listPlayers(dataDir, level, null)).map((p) => [p.uuid, p.name]));
+  const out = await Promise.all(files.map(async (f) => {
+    const uuid = f.slice(0, -5).toLowerCase();
+    const name = names.get(uuid);
+    if (!name) return null;
+    const stats = await readStats(dataDir, level, uuid).catch(() => null);
+    return stats ? { name, uuid, stats } : null;
+  }));
+  return out.filter((x) => x !== null);
+}
+
 export async function readStats(dataDir: string, level: string, uuid: string): Promise<MinecraftPlayerStats | null> {
   if (!isUuid(uuid)) throw new MainframeError('invalid_input', 'Ungültige Spieler-ID.', 400);
   const buf = await readRegular(path.join(dataDir, level, 'stats', `${uuid.toLowerCase()}.json`), MAX_JSON);

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Discord commands and info cards
+
+- **Slash commands** for everyone on the Discord server, answered as cards: `/status`, `/online`, `/spielzeit Name`, `/stats Name` (play time, deaths, kills, mined blocks, distance, jumps, with the player's skin), `/top` (leaderboards for play time, deaths, mob kills, mined blocks, distance or jumps), `/adresse`, `/version` and `/hilfe`. Player names are suggested while typing
+- **Info cards**: one short pinned card per channel that says what the channel is for: the chat channel, an optional commands channel (all commands) and an optional address channel (address, version and how to join). Cards are edited in place, never posted twice
+- **Server address** setting on the Discord page, used by `/adresse` and the address card
+- The Discord page shows notes when something is missing, for example when the bot was invited without `applications.commands` or cannot pin a card
+
 ### Fixes
 
 - **Discord shows the real skin**: chat messages and event cards now load the player's head by UUID instead of by name (by name, the image service often returned Steve). New players are looked up in `usercache.json`; messages keep their order.

@@ -4,19 +4,19 @@ import type { DiscordBridge, DiscordConfig, DiscordStatus } from '../src/discord
 
 const mock = vi.hoisted(() => ({
   instances: [] as any[], channels: new Map<string, any>(), loginFailure: false,
-  ready: true, options: undefined as any,
+  ready: true, options: undefined as any, commandsSet: undefined as any,
 }));
 vi.mock('discord.js', async () => {
   const { EventEmitter } = await import('node:events');
   return {
     ChannelType: { GuildText: 0 },
     GatewayIntentBits: { Guilds: 1, GuildMessages: 512, MessageContent: 32768 },
-    Events: { ClientReady: 'clientReady', MessageCreate: 'messageCreate', Error: 'error' },
+    Events: { ClientReady: 'clientReady', MessageCreate: 'messageCreate', InteractionCreate: 'interactionCreate', Error: 'error' },
     Client: class extends EventEmitter {
       user = { id: 'bot-placeholder' };
       guilds = { fetch: vi.fn(async () => ({ channels: {
         fetch: vi.fn(async (key: string) => mock.channels.get(key)),
-      } })) };
+      }, commands: { set: mock.commandsSet } })) };
       login = vi.fn(async () => {
         if (mock.loginFailure) throw new Error('private diagnostic');
         if (mock.ready) this.emit('clientReady');
@@ -51,6 +51,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2030-01-01T00:00:00Z'));
   mock.instances = []; mock.channels.clear(); mock.loginFailure = false; mock.ready = true;
+  mock.commandsSet = vi.fn(async () => {});
   message = {
     id: 'message-placeholder', author: { id: 'bot-placeholder' }, pinned: true, webhookId: null,
     edit: vi.fn(async () => message),
@@ -300,5 +301,153 @@ describe('Discord bridge', () => {
       expect(f.value.length).toBeLessThanOrEqual(1024);
       expect(f.value.isWellFormed()).toBe(true);
     }
+  });
+
+  describe('slash commands', () => {
+    const interaction = (over: Record<string, unknown> = {}) => ({
+      guildId: config.guildId, inGuild: () => true, isAutocomplete: () => false, isChatInputCommand: () => true,
+      commandName: 'stats', options: { data: [{ name: 'spieler', value: 'Steve\nX' }], getFocused: () => 'St' },
+      deferReply: vi.fn(async () => {}), editReply: vi.fn(async (_body: any) => {}), respond: vi.fn(async (_list: any) => {}),
+      ...over,
+    });
+    const run = async (i: any) => {
+      mock.instances[0].emit('interactionCreate', i);
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    it('registers the commands for the guild and answers via the hook', async () => {
+      const onCommand = vi.fn(async () => ({ title: 'Antwort' }));
+      bridge = createDiscordBridge(config, { onChatFromDiscord: onChat, onCommand, log });
+      await bridge.start();
+      expect(mock.commandsSet).toHaveBeenCalledTimes(1);
+      expect(mock.commandsSet.mock.calls[0][0].map((c: any) => c.name)).toEqual(['status', 'online', 'spielzeit', 'stats', 'top', 'adresse', 'version', 'hilfe']);
+      expect(bridge.notes()).toEqual([]);
+      const i = interaction();
+      await run(i);
+      expect(i.deferReply).toHaveBeenCalled();
+      expect(onCommand).toHaveBeenCalledWith({ name: 'stats', options: { spieler: 'Steve X' } });
+      expect(i.editReply).toHaveBeenCalledWith({ embeds: [{ title: 'Antwort' }], allowedMentions: { parse: [] } });
+    });
+    it('answers /status itself and every failure with an error embed', async () => {
+      const onCommand = vi.fn(async () => { throw new Error('secret'); });
+      bridge = createDiscordBridge(config, { onChatFromDiscord: onChat, onCommand, log });
+      await bridge.setStatus(status);
+      await bridge.start();
+      const st = interaction({ commandName: 'status' });
+      await run(st);
+      expect(JSON.stringify(st.editReply.mock.calls[0][0].embeds[0])).toContain('1 / 20');
+      const bad = interaction();
+      await run(bad);
+      const text = JSON.stringify(bad.editReply.mock.calls[0][0]);
+      expect(text).toContain('Versuch es gleich nochmal');
+      expect(text).not.toContain('secret');
+    });
+    it('answers autocomplete with nothing when the lookup is too slow', async () => {
+      const onAutocomplete = vi.fn(() => new Promise<string[]>(() => {}));
+      bridge = createDiscordBridge(config, { onChatFromDiscord: onChat, onAutocomplete, log });
+      await bridge.start();
+      const ac = interaction({ isAutocomplete: () => true });
+      mock.instances[0].emit('interactionCreate', ac);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(ac.respond).toHaveBeenCalledWith([]);
+    });
+    it('ignores other guilds and suggests player names', async () => {
+      const onCommand = vi.fn(async () => ({}));
+      const onAutocomplete = vi.fn(async () => ['Steve', 'Stone']);
+      bridge = createDiscordBridge(config, { onChatFromDiscord: onChat, onCommand, onAutocomplete, log });
+      await bridge.start();
+      await run(interaction({ guildId: 'other-guild-placeholder' }));
+      expect(onCommand).not.toHaveBeenCalled();
+      const ac = interaction({ isAutocomplete: () => true });
+      await run(ac);
+      expect(onAutocomplete).toHaveBeenCalledWith('St');
+      expect(ac.respond).toHaveBeenCalledWith([{ name: 'Steve', value: 'Steve' }, { name: 'Stone', value: 'Stone' }]);
+    });
+    it('keeps running and leaves a note when commands cannot be registered', async () => {
+      mock.commandsSet = vi.fn(async () => { throw new Error('Missing Access'); });
+      await bridge.start();
+      expect(bridge.notes()[0]).toContain('applications.commands');
+      await bridge.setStatus(status);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(message.edit).toHaveBeenCalled();
+    });
+  });
+
+  describe('info cards', () => {
+    let infoChannel: any;
+    let sent: any[];
+    const card = (title: string) => ({ key: 'befehle' as const, channelId: 'info-placeholder', embed: { title, footer: { text: 'Mainframe · Info · befehle' } } });
+    beforeEach(() => {
+      sent = [];
+      infoChannel = { type: 0, guildId: config.guildId,
+        permissionsFor: vi.fn(() => ({ has: () => true })),
+        messages: { fetchPins: vi.fn(async () => ({ items: [], hasMore: false })) },
+        send: vi.fn(async (body: any) => {
+          const m: any = { id: `card-${sent.length}`, channelId: 'info-placeholder', author: { id: 'bot-placeholder' }, embeds: body.embeds,
+            pin: vi.fn(async () => {}), delete: vi.fn(async () => {}), edit: vi.fn(async (b: any) => ({ ...m, embeds: b.embeds })) };
+          sent.push(m);
+          return m;
+        }) };
+      mock.channels.set('info-placeholder', infoChannel);
+    });
+    it('posts and pins a card once, edits it only when it changes', async () => {
+      await bridge.start();
+      await bridge.setCards([card('A')]);
+      expect(infoChannel.send).toHaveBeenCalledTimes(1);
+      expect(sent[0].pin).toHaveBeenCalled();
+      await bridge.setCards([card('A')]);
+      expect(infoChannel.send).toHaveBeenCalledTimes(1);
+      expect(sent[0].edit).not.toHaveBeenCalled();
+      await bridge.setCards([card('B')]);
+      expect(sent[0].edit).toHaveBeenCalledTimes(1);
+      expect(infoChannel.send).toHaveBeenCalledTimes(1);
+    });
+    it('finds its pinned card again instead of posting a second one', async () => {
+      const old: any = { channelId: 'info-placeholder', author: { id: 'bot-placeholder' }, embeds: [{ footer: { text: 'Mainframe · Info · befehle' } }],
+        edit: vi.fn(async () => old) };
+      infoChannel.messages.fetchPins.mockResolvedValue({ items: [{ message: old }], hasMore: false });
+      await bridge.start();
+      await bridge.setCards([card('A')]);
+      expect(old.edit).toHaveBeenCalledTimes(1);
+      expect(infoChannel.send).not.toHaveBeenCalled();
+    });
+    it('removes an unpinnable card, leaves a note and does not retry right away', async () => {
+      infoChannel.send = vi.fn(async (body: any) => {
+        const m: any = { embeds: body.embeds, pin: vi.fn(async () => { throw new Error('Missing Permissions'); }), delete: vi.fn(async () => {}) };
+        sent.push(m);
+        return m;
+      });
+      await bridge.start();
+      await bridge.setCards([card('A')]);
+      expect(sent[0].delete).toHaveBeenCalled();
+      expect(bridge.notes().join(' ')).toContain('Befehle');
+      await bridge.setCards([card('A')]);
+      expect(infoChannel.send).toHaveBeenCalledTimes(1);
+    });
+    it('follows pin pages and refuses a channel without history permission', async () => {
+      const old: any = { channelId: 'info-placeholder', author: { id: 'bot-placeholder' }, embeds: [{ footer: { text: 'Mainframe · Info · befehle' } }],
+        edit: vi.fn(async () => old) };
+      const other = { message: { author: { id: 'someone' }, embeds: [] }, pinnedAt: new Date('2029-01-01T00:00:00Z') };
+      infoChannel.messages.fetchPins
+        .mockResolvedValueOnce({ items: [other], hasMore: true })
+        .mockResolvedValueOnce({ items: [{ message: old, pinnedAt: new Date('2028-01-01T00:00:00Z') }], hasMore: false });
+      await bridge.start();
+      await bridge.setCards([card('A')]);
+      expect(infoChannel.messages.fetchPins.mock.calls[1][0]).toEqual({ limit: 50, before: '2029-01-01T00:00:00.000Z' });
+      expect(old.edit).toHaveBeenCalledTimes(1);
+      expect(infoChannel.send).not.toHaveBeenCalled();
+      await bridge.stop();
+      infoChannel.permissionsFor = vi.fn(() => ({ has: () => false }));
+      bridge = createDiscordBridge(config, { onChatFromDiscord: onChat, log });
+      await bridge.start();
+      await bridge.setCards([card('A')]);
+      expect(infoChannel.send).not.toHaveBeenCalled();
+      expect(bridge.notes().join(' ')).toContain('Verlauf lesen');
+    });
+    it('never mistakes an info card for the status message', async () => {
+      const info = { ...message, id: 'info-msg', embeds: [{ footer: { text: 'Mainframe · Info · chat' } }] };
+      statusChannel.messages.fetchPins.mockResolvedValue({ items: [{ message: info }], hasMore: false });
+      await bridge.start();
+      expect(statusChannel.send).toHaveBeenCalledTimes(1);
+    });
   });
 });

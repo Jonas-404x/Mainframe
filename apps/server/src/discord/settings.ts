@@ -23,11 +23,16 @@ export interface DiscordSettings {
   chatChannelId: string;
   /** Name in der Statuskarte; leer = „Minecraft-Server“. */
   serverName: string;
+  /** Adresse für Freunde (z. B. von playit.gg); leer = noch keine. */
+  address: string;
+  /** Optionale Kanäle für die Info-Karten „Befehle“ und „Serveradresse“. */
+  commandsChannelId: string;
+  addressChannelId: string;
   events: DiscordEvents;
 }
 
 export const DISCORD_EVENT_DEFAULTS: DiscordEvents = { chat: true, discordToGame: true, join: true, leave: true, death: true, advancement: true, startStop: true };
-export const DISCORD_DEFAULTS: DiscordSettings = { enabled: false, guildId: '', statusChannelId: '', chatChannelId: '', serverName: '', events: DISCORD_EVENT_DEFAULTS };
+export const DISCORD_DEFAULTS: DiscordSettings = { enabled: false, guildId: '', statusChannelId: '', chatChannelId: '', serverName: '', address: '', commandsChannelId: '', addressChannelId: '', events: DISCORD_EVENT_DEFAULTS };
 
 const SETTINGS_KEY = 'discord_settings';
 const TOKEN_KEY = 'discord_token';
@@ -36,8 +41,10 @@ const TOKEN_KEY = 'discord_token';
 const id = z.string().trim().regex(/^(\d{17,20})?$/);
 const eventsSchema = z.object({ chat: z.boolean(), discordToGame: z.boolean(), join: z.boolean(), leave: z.boolean(), death: z.boolean(), advancement: z.boolean(), startStop: z.boolean() }).partial().strict();
 const patchSchema = z.object({
-  enabled: z.boolean(), guildId: id, statusChannelId: id, chatChannelId: id,
+  enabled: z.boolean(), guildId: id, statusChannelId: id, chatChannelId: id, commandsChannelId: id, addressChannelId: id,
   serverName: z.string().trim().max(64).regex(/^[^\r\n]*$/),
+  // Hostname oder IP, optional mit Port; mehr nicht (landet in Discord-Nachrichten).
+  address: z.string().trim().max(100).regex(/^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(?::\d{1,5})?)?$/),
   events: eventsSchema,
 }).partial().strict();
 // Bot-Tokens: drei Base64url-Teile mit Punkten.
@@ -73,7 +80,7 @@ export function createDiscordConfig(db: Db): DiscordConfigStore {
     get,
     update(patch) {
       const r = patchSchema.safeParse(patch);
-      if (!r.success) throw new MainframeError('invalid_input', 'Das passt so nicht: Discord-IDs sind 17 bis 20 Ziffern, der Servername höchstens 64 Zeichen.', 400);
+      if (!r.success) throw new MainframeError('invalid_input', 'Das passt so nicht: Discord-IDs sind 17 bis 20 Ziffern, der Servername höchstens 64 Zeichen, die Adresse wie „mc.beispiel.de“ oder „mc.beispiel.de:25565“.', 400);
       const cur = get();
       const next = { ...cur, ...r.data, events: { ...cur.events, ...r.data.events } };
       db.setSetting(SETTINGS_KEY, JSON.stringify(next));

@@ -32,20 +32,28 @@ it forwards callback text into Minecraft using its own integration.
    Server Members and Presence intents are unnecessary.
 4. The code requests exactly `Guilds`, `GuildMessages`, and `MessageContent`.
 5. Under **Installation** / **OAuth2 URL Generator**, select a **Guild Install**
-   with the `bot` scope. Invite the bot to the intended server. No slash commands
-   are implemented, so `applications.commands` is unnecessary.
+   with the `bot` and `applications.commands` scopes. Invite the bot to the intended
+   server. The slash commands (`/status`, `/online`, `/spielzeit`, `/stats`, `/top`,
+   `/adresse`, `/version`, `/hilfe`) are registered per guild on every start, so they
+   show up at once. Without `applications.commands` the bridge still runs and the
+   Discord page shows a note.
 6. Grant the channel permissions below, including any category/channel overrides.
    Administrator is unnecessary.
 
-| Permission | Status text channel | Chat text channel |
-| --- | --- | --- |
-| View Channel | Yes | Yes |
-| Read Message History | Yes, required to discover pins | Yes |
-| Send Messages | Yes | Yes, for event lines |
-| Embed Links | Yes | Yes, for event cards (falls back to plain text) |
-| Attach Files | Yes, for the server icon (left out without it) | Not required |
-| Pin Messages | Yes | Not required |
-| Manage Webhooks | Not required | Yes, to find/create the webhook |
+| Permission | Status text channel | Chat text channel | Commands / address channel (optional) |
+| --- | --- | --- | --- |
+| View Channel | Yes | Yes | Yes |
+| Read Message History | Yes, required to discover pins | Yes | Yes, to find the info card again |
+| Send Messages | Yes | Yes, for event lines | Yes |
+| Embed Links | Yes | Yes, for event cards (falls back to plain text) | Yes |
+| Attach Files | Yes, for the server icon (left out without it) | Not required | Not required |
+| Pin Messages | Yes | Yes, for the info card | Yes, for the info card |
+| Manage Webhooks | Not required | Yes, to find/create the webhook | Not required |
+
+Info cards are pinned messages whose footer reads `Mainframe · Info · <key>`. The bridge
+finds them again by that footer and edits them; it never posts a second one. A card
+that cannot be pinned is deleted again, so a missing permission never leads to
+duplicates. Moving a card to another channel leaves the old one in place.
 
 Current Discord uses **Pin Messages** for pinning; older permission interfaces or
 older v14 releases may expose pinning under **Manage Messages**. Check the bot's

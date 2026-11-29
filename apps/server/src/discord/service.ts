@@ -3,15 +3,19 @@ import type { AppEngine } from '../apps/engine.ts';
 import { readRegular } from '../minecraft/files.ts';
 import { MINECRAFT_ID } from '../minecraft/logic.ts';
 import { parseList, parseProperties } from '../minecraft/props.ts';
-import { parseListUuids, parsePlayerFile } from '../minecraft/players.ts';
+import { isPlayerName, listPlayers, parseListUuids, parsePlayerFile, readAllStats, readStats, safeLevelName } from '../minecraft/players.ts';
 import { createDiscordBridge, type DiscordBridge, type DiscordConfig } from './bridge.ts';
+import {
+  addressEmbed, errorEmbed, helpEmbed, infoCards, isTopCategory, onlineEmbed, playtimeEmbed, statsEmbed, topEmbed, versionEmbed,
+  type CommandCall, type Embed, type ServerFacts,
+} from './commands.ts';
 import { discordTellraw, motdToAnsi, parseMcLine, type McEvent } from './mclog.ts';
 import type { DiscordConfigStore, DiscordEvents } from './settings.ts';
 
 export type DiscordState = 'off' | 'incomplete' | 'starting' | 'connected' | 'error';
 
 export interface DiscordService {
-  state(): { state: DiscordState; error: string | null };
+  state(): { state: DiscordState; error: string | null; warnings: string[] };
   /** Nach Änderungen an den Einstellungen: Brücke neu aufbauen. */
   restart(): Promise<void>;
   /** Einmal pro Takt: Server-Zustand prüfen, Log neu abonnieren, Status schicken. */
@@ -69,6 +73,8 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
     return run;
   };
 
+  const dataDir = () => deps.engine.appDataDir(MINECRAFT_ID);
+  const typeName = (t: string | undefined) => (t === 'PAPER' ? 'Paper' : t ? 'Fabric' : undefined);
   const minecraft = async () => (await deps.engine.list().catch(() => [])).find((a) => a.id === MINECRAFT_ID) ?? null;
   const rcon = async (cmd: string) => {
     try {
@@ -157,13 +163,72 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
       max: counts?.max ?? 0,
       names,
       version: values.version || undefined,
-      serverType: values.serverType === 'PAPER' ? 'Paper' : values.serverType ? 'Fabric' : undefined,
+      serverType: typeName(values.serverType),
       serverName: deps.config.get().serverName,
       motdAnsi: motd ? motdToAnsi(motd) : undefined,
       startedAt: started ? Date.parse(started) : null,
       lastOnline: isOnline ? null : lastOnline,
       icon,
     });
+    const s = deps.config.get();
+    await bridge.setCards(infoCards(s, { online: isOnline, version: values.version || undefined, serverType: typeName(values.serverType), address: s.address || undefined }));
+  }
+
+  // ---- Slash-Befehle: nur lesen, nie einen Discord-Text in einen Minecraft-Befehl stecken. ----
+  async function level() {
+    const buf = await readRegular(path.join(dataDir(), 'server.properties'), MAX_PROPS).catch(() => null);
+    return safeLevelName(parseProperties(buf?.toString('utf8') ?? '').get('level-name'));
+  }
+  async function facts(): Promise<ServerFacts> {
+    const app = await minecraft();
+    const values = app ? await deps.engine.values(MINECRAFT_ID).catch(() => ({}) as Record<string, string>) : ({} as Record<string, string>);
+    return { online: app?.state === 'running', version: values.version || undefined, serverType: typeName(values.serverType), address: deps.config.get().address || undefined };
+  }
+  async function onlineList() {
+    if ((await minecraft())?.state !== 'running') return null;
+    return rcon('list uuids');
+  }
+  async function playerAnswer(raw: string | undefined, kind: 'spielzeit' | 'stats'): Promise<Embed> {
+    const name = raw?.trim() ?? '';
+    if (!isPlayerName(name)) return errorEmbed('Das ist kein Minecraft-Name. Erlaubt sind Buchstaben, Ziffern und _ (bis 16 Zeichen).');
+    const lv = await level();
+    const out = await onlineList();
+    const players = await listPlayers(dataDir(), lv, out === null ? null : parseListUuids(out));
+    const p = players.find((x) => x.name === name) ?? players.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (!p) return errorEmbed(`${name} war noch nie auf dem Server.`);
+    const stats = await readStats(dataDir(), lv, p.uuid);
+    if (!stats) return errorEmbed(`Von ${p.name} gibt es noch keine Statistik.`);
+    const view = { name: p.name, uuid: p.uuid, online: p.online, lastSeen: p.lastSeen, stats };
+    return kind === 'stats' ? statsEmbed(view) : playtimeEmbed(view);
+  }
+  async function answer(c: CommandCall): Promise<Embed> {
+    switch (c.name) {
+      case 'online': {
+        const out = await onlineList();
+        const counts = out ? parseList(out) : null;
+        return onlineEmbed(counts !== null, out ? parseListUuids(out).map((p) => p.name) : [], counts?.max ?? 0);
+      }
+      case 'spielzeit':
+      case 'stats':
+        return playerAnswer(c.options.spieler, c.name);
+      case 'top': {
+        const cat = isTopCategory(c.options.was) ? c.options.was : 'spielzeit';
+        return topEmbed(cat, await readAllStats(dataDir(), await level()));
+      }
+      case 'adresse':
+        return addressEmbed(await facts());
+      case 'version':
+        return versionEmbed(await facts());
+      case 'hilfe':
+        return helpEmbed();
+      default:
+        return errorEmbed('Diesen Befehl kenne ich nicht.');
+    }
+  }
+  async function suggest(query: string): Promise<string[]> {
+    const q = query.toLowerCase();
+    const players = await listPlayers(dataDir(), await level(), null);
+    return players.map((p) => p.name).filter((n) => n.toLowerCase().startsWith(q)).slice(0, 25);
   }
 
   async function syncLogs() {
@@ -218,6 +283,8 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
           await rcon(discordTellraw(m.author, m.text));
         })().catch(() => {});
       },
+      onCommand: (c) => answer(c),
+      onAutocomplete: (q) => suggest(q),
       log,
     });
     state = 'starting';
@@ -242,7 +309,7 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
   }
 
   return {
-    state: () => ({ state, error }),
+    state: () => ({ state, error, warnings: state === 'connected' && bridge ? bridge.notes() : [] }),
     restart: () => serial(bringUp),
     tick: () => serial(async () => {
       if (state === 'error') return Date.now() - failedAt >= RETRY_MS ? bringUp() : undefined;
