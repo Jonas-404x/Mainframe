@@ -137,7 +137,12 @@ export function createDiscordBridge(
     if (i.isAutocomplete()) {
       void (async () => {
         let names: string[] = [];
-        try { names = (await hooks.onAutocomplete?.(String(i.options.getFocused() ?? '').slice(0, 16))) ?? []; } catch { /* keine Vorschläge */ }
+        // Vorschläge lassen sich nicht aufschieben: nach 2 Sekunden lieber leer antworten als zu spät.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const late = new Promise<string[]>((resolve) => { timer = setTimeout(() => resolve([]), 2000); });
+        try {
+          names = await Promise.race([hooks.onAutocomplete?.(String(i.options.getFocused() ?? '').slice(0, 16)) ?? Promise.resolve([]), late]);
+        } catch { /* keine Vorschläge */ } finally { clearTimeout(timer); }
         await i.respond(names.slice(0, 25).map((n) => ({ name: n, value: n }))).catch(() => {});
       })();
       return;
@@ -164,13 +169,18 @@ export function createDiscordBridge(
     if (!guild || !client?.user) throw new Error('no guild');
     const ch = await guild.channels.fetch(c.channelId);
     if (ch?.type !== ChannelType.GuildText || ch.guildId !== settings.guildId) throw new Error('not a text channel');
+    // Ohne Verlauf-Recht liefert Discord eine leere Pin-Liste: die Karte käme bei jedem Start doppelt.
+    if (!ch.permissionsFor(client.user)?.has(['ViewChannel', 'ReadMessageHistory', 'SendMessages', 'EmbedLinks'])) throw new Error('missing permissions');
     const body = { embeds: [c.embed], allowedMentions: mentions() };
     const footer = infoFooter(c.key);
     let msg = cardMsgs.get(c.key);
     if (msg && msg.channelId !== c.channelId) msg = undefined;
-    if (!msg) {
-      const pins = await ch.messages.fetchPins({ limit: 50 });
+    let before: string | undefined;
+    while (!msg) {
+      const pins = await ch.messages.fetchPins({ limit: 50, ...(before ? { before } : {}) });
       msg = pins.items.find((p) => p.message.author.id === client?.user?.id && p.message.embeds?.[0]?.footer?.text === footer)?.message;
+      if (msg || !pins.hasMore || !pins.items.length) break;
+      before = pins.items[pins.items.length - 1]!.pinnedAt.toISOString();
     }
     if (msg) {
       try {

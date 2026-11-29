@@ -341,6 +341,15 @@ describe('Discord bridge', () => {
       expect(text).toContain('Versuch es gleich nochmal');
       expect(text).not.toContain('secret');
     });
+    it('answers autocomplete with nothing when the lookup is too slow', async () => {
+      const onAutocomplete = vi.fn(() => new Promise<string[]>(() => {}));
+      bridge = createDiscordBridge(config, { onChatFromDiscord: onChat, onAutocomplete, log });
+      await bridge.start();
+      const ac = interaction({ isAutocomplete: () => true });
+      mock.instances[0].emit('interactionCreate', ac);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(ac.respond).toHaveBeenCalledWith([]);
+    });
     it('ignores other guilds and suggests player names', async () => {
       const onCommand = vi.fn(async () => ({}));
       const onAutocomplete = vi.fn(async () => ['Steve', 'Stone']);
@@ -370,6 +379,7 @@ describe('Discord bridge', () => {
     beforeEach(() => {
       sent = [];
       infoChannel = { type: 0, guildId: config.guildId,
+        permissionsFor: vi.fn(() => ({ has: () => true })),
         messages: { fetchPins: vi.fn(async () => ({ items: [], hasMore: false })) },
         send: vi.fn(async (body: any) => {
           const m: any = { id: `card-${sent.length}`, channelId: 'info-placeholder', author: { id: 'bot-placeholder' }, embeds: body.embeds,
@@ -412,6 +422,26 @@ describe('Discord bridge', () => {
       expect(bridge.notes().join(' ')).toContain('Befehle');
       await bridge.setCards([card('A')]);
       expect(infoChannel.send).toHaveBeenCalledTimes(1);
+    });
+    it('follows pin pages and refuses a channel without history permission', async () => {
+      const old: any = { channelId: 'info-placeholder', author: { id: 'bot-placeholder' }, embeds: [{ footer: { text: 'Mainframe · Info · befehle' } }],
+        edit: vi.fn(async () => old) };
+      const other = { message: { author: { id: 'someone' }, embeds: [] }, pinnedAt: new Date('2029-01-01T00:00:00Z') };
+      infoChannel.messages.fetchPins
+        .mockResolvedValueOnce({ items: [other], hasMore: true })
+        .mockResolvedValueOnce({ items: [{ message: old, pinnedAt: new Date('2028-01-01T00:00:00Z') }], hasMore: false });
+      await bridge.start();
+      await bridge.setCards([card('A')]);
+      expect(infoChannel.messages.fetchPins.mock.calls[1][0]).toEqual({ limit: 50, before: '2029-01-01T00:00:00.000Z' });
+      expect(old.edit).toHaveBeenCalledTimes(1);
+      expect(infoChannel.send).not.toHaveBeenCalled();
+      await bridge.stop();
+      infoChannel.permissionsFor = vi.fn(() => ({ has: () => false }));
+      bridge = createDiscordBridge(config, { onChatFromDiscord: onChat, log });
+      await bridge.start();
+      await bridge.setCards([card('A')]);
+      expect(infoChannel.send).not.toHaveBeenCalled();
+      expect(bridge.notes().join(' ')).toContain('Verlauf lesen');
     });
     it('never mistakes an info card for the status message', async () => {
       const info = { ...message, id: 'info-msg', embeds: [{ footer: { text: 'Mainframe · Info · chat' } }] };
