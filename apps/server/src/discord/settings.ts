@@ -33,7 +33,7 @@ export interface DiscordSettings {
 }
 
 /** Info-Karten, deren Kanal frei wählbar ist (Status- und Chat-Kanal stehen fest). */
-export const CARD_KEYS = ['willkommen', 'regeln', 'updates', 'befehle', 'adresse'] as const;
+export const CARD_KEYS = ['willkommen', 'regeln', 'updates', 'befehle', 'adresse', 'screenshots'] as const;
 export type CardKey = (typeof CARD_KEYS)[number];
 
 export const DISCORD_EVENT_DEFAULTS: DiscordEvents = { chat: true, discordToGame: true, join: true, leave: true, death: true, advancement: true, startStop: true };

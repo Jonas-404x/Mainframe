@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixes
+
+- **Info cards found channels with fancy names**: channel names in bold Unicode letters (like `𝗪𝗜𝗟𝗟𝗞𝗢𝗠𝗠𝗘𝗡`) are now recognised, so Willkommen, Regeln, Befehle, Serveradresse and Updates get their card
+- **New Screenshots card** for a channel named `screenshots` (or `bilder`, `fotos`, `clips`): what the channel is for and how to take a screenshot
+
 ### Public address with playit.gg
 
 - **New page Internet** in the Minecraft tab: paste the key of a playit.gg agent once, Mainframe checks it with playit.gg and starts the agent as its own container

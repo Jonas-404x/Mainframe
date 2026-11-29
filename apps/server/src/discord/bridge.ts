@@ -37,7 +37,7 @@ export interface DiscordHooks {
 
 const CARD_LABEL: Record<InfoCard['key'], string> = {
   status: 'Server-Status', chat: 'Minecraft-Chat', befehle: 'Befehle', adresse: 'Serveradresse',
-  willkommen: 'Willkommen', regeln: 'Regeln', updates: 'Updates',
+  willkommen: 'Willkommen', regeln: 'Regeln', updates: 'Updates', screenshots: 'Screenshots',
 };
 const CARD_RETRY = 10 * 60 * 1000;
 const isInfo = (m: Message) => !!m.embeds?.[0]?.footer?.text?.startsWith(INFO_FOOTER);

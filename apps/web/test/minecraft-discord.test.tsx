@@ -7,7 +7,7 @@ import { mockApi } from './mock-api.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
-const base: DiscordInfo = { enabled: false, guildId: '', statusChannelId: '', chatChannelId: '', serverName: '', events: { chat: true, discordToGame: true, join: true, leave: true, death: true, advancement: true, startStop: true }, hasToken: false, state: 'off', error: null, address: '', cards: {}, rules: '', channels: null, cardChannels: { willkommen: null, regeln: null, updates: null, befehle: null, adresse: null }, warnings: [] };
+const base: DiscordInfo = { enabled: false, guildId: '', statusChannelId: '', chatChannelId: '', serverName: '', events: { chat: true, discordToGame: true, join: true, leave: true, death: true, advancement: true, startStop: true }, hasToken: false, state: 'off', error: null, address: '', cards: {}, rules: '', channels: null, cardChannels: { willkommen: null, regeln: null, updates: null, befehle: null, adresse: null, screenshots: null }, warnings: [] };
 
 describe('Discord-Seite', () => {
   it('speichert den Token und zeigt ihn danach nicht mehr', async () => {

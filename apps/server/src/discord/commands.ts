@@ -230,6 +230,7 @@ const PURPOSE: Record<InfoKey, string> = {
   chat: 'Chat mit allen im Spiel',
   befehle: 'Befehle für den Bot, z. B. /stats',
   willkommen: 'Hier bist du gerade',
+  screenshots: 'Zeig deine besten Bilder aus dem Spiel',
 };
 
 // Woran der Bot einen Kanal erkennt, wenn keiner fest eingestellt ist. Verglichen wird ohne Emojis und Zeichen.
@@ -239,10 +240,12 @@ const KEYWORDS: Record<CardKey, string[]> = {
   updates: ['updates', 'update', 'news', 'neuigkeiten', 'ankuendigungen', 'ankündigungen', 'announcements'],
   befehle: ['befehle', 'commands', 'botbefehle', 'botcommands'],
   adresse: ['serveradresse', 'adresse', 'address', 'serverip', 'ip'],
+  screenshots: ['screenshots', 'screenshot', 'bilder', 'fotos', 'clips', 'media', 'medien'],
 };
 // Ganze Wörter vergleichen („new-seeds“ ist nicht „news“), dazu der ganze Name ohne Zeichen („server-adresse“ = „serveradresse“).
-const words = (name: string) => {
-  const parts = name.toLowerCase().split(/[^a-z0-9äöüß]+/).filter(Boolean);
+// NFKC macht aus Zierschrift normale Buchstaben: „𝗪𝗜𝗟𝗟𝗞𝗢𝗠𝗠𝗘𝗡“ wird „WILLKOMMEN“.
+export const words = (name: string) => {
+  const parts = name.normalize('NFKC').toLowerCase().split(/[^a-z0-9äöüß]+/).filter(Boolean);
   return new Set([...parts, parts.join('')]);
 };
 
@@ -309,9 +312,21 @@ export function rulesCard(rules: string): Embed {
   };
 }
 
+export function screenshotsCard(): Embed {
+  return {
+    color: COLOR_ONLINE,
+    title: '📸 Screenshots',
+    description: [
+      'Zeig hier deine schönsten Bauten, Funde und lustigsten Momente aus dem Spiel.',
+      'In Minecraft machst du mit **F2** einen Screenshot. Die Bilder liegen im Ordner `screenshots` deines Spiels.',
+      'Bitte nur eigene Bilder, und schreib kurz dazu, was man sieht.',
+    ].join(NL),
+  };
+}
+
 export function welcomeCard(serverName: string, address: string | undefined, where: Partial<Record<InfoKey, string | null>>): Embed {
   const name = cut(serverName.trim() || 'unserem Minecraft-Server', 100);
-  const order: InfoKey[] = ['regeln', 'adresse', 'status', 'chat', 'befehle', 'updates'];
+  const order: InfoKey[] = ['regeln', 'adresse', 'status', 'chat', 'befehle', 'updates', 'screenshots'];
   const lines = order.flatMap((k) => (where[k] ? [`<#${where[k]}> · ${PURPOSE[k]}`] : []));
   return {
     color: COLOR_ONLINE,
@@ -343,5 +358,6 @@ export function infoCards(s: CardInput, facts: ServerFacts, channels: Channel[] 
   const a = addressEmbed(facts);
   add('adresse', { ...a, fields: a.fields?.filter((f) => !f.name.includes('Gerade')) });
   add('updates', updatesCard());
+  add('screenshots', screenshotsCard());
   return cards.map((c) => ({ ...c, embed: { ...c.embed, footer: { text: infoFooter(c.key) } } }));
 }

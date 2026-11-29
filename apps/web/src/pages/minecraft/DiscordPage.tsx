@@ -15,6 +15,7 @@ const CARDS: { key: DiscordCardKey; label: string; hint: string }[] = [
   { key: 'befehle', label: 'Befehle', hint: 'Alle Befehle, damit jeder weiß, was geht.' },
   { key: 'adresse', label: 'Serveradresse', hint: 'Adresse, Version und wie man beitritt.' },
   { key: 'updates', label: 'Updates', hint: 'Wofür der Kanal da ist.' },
+  { key: 'screenshots', label: 'Screenshots', hint: 'Wofür der Kanal da ist und wie man Screenshots macht.' },
 ];
 const AUTO = '';
 const OFF = 'off';
