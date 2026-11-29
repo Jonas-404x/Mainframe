@@ -10,6 +10,9 @@ import fs from 'node:fs/promises';
 import { atomicWrite, readRegular } from './files.ts';
 import { GAME_RULES, isPng64, parseGameRule, parseList, parseProperties, parseTps, updateProperties, validateGameRule, validateProperties, EDITABLE_PROPERTIES } from './props.ts';
 import { archiveWorld, listWorlds } from './worlds.ts';
+import { actionCommands, createSkinCache, isPlayerName, listPlayers, parseListUuids, PLAYER_ACTIONS, readStats } from './players.ts';
+import type { MinecraftPlayerAction, MinecraftPlayers } from '@mainframe/shared';
+import { USER_AGENT } from './logic.ts';
 
 export interface MinecraftDeps {
   fetchImpl?: typeof fetch;
@@ -37,6 +40,7 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
   const fetchImpl = deps.fetchImpl ?? fetch;
   const releases = cachedReleases(fetchImpl);
   engine.hooks.set(MINECRAFT_ID, { ...engine.hooks.get(MINECRAFT_ID), prepare: createMinecraftPrepare({ fetchImpl, releases }) });
+  const skin = createSkinCache(fetchImpl, USER_AGENT);
   const lanAddress = deps.lanAddress ?? (() => lanSubnet()?.self ?? null);
 
   return (app) => {
@@ -276,5 +280,60 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
       }
     });
 
+    const levelName = async () => {
+      const level = parseProperties(await readProps()).get('level-name') || 'world';
+      // Weltname landet in einem Pfad: nur einfache Namen.
+      return /^[A-Za-z0-9_-]+$/.test(level) ? level : 'world';
+    };
+
+    app.get('/api/minecraft/players', async (): Promise<MinecraftPlayers> => {
+      const me = await installedApp();
+      const running = me.state === 'running';
+      const list = running ? await rcon('list uuids') : null;
+      const props = parseProperties(await readProps());
+      return {
+        running,
+        whitelistOn: props.get('white-list') === 'true',
+        players: await listPlayers(dataDir(), await levelName(), list === null ? null : parseListUuids(list)),
+      };
+    });
+
+    app.get<{ Params: { uuid: string } }>('/api/minecraft/players/:uuid/stats', async (req) => {
+      await installedApp();
+      const stats = await readStats(dataDir(), await levelName(), req.params.uuid);
+      if (!stats) throw new MainframeError('not_found', 'Für diesen Spieler gibt es noch keine Statistik.', 404);
+      return stats;
+    });
+
+    app.get<{ Params: { name: string } }>('/api/minecraft/skins/:name', async (req, reply) => {
+      const png = await skin(req.params.name);
+      if (!png) throw new MainframeError('not_found', 'Kein Skin gefunden.', 404);
+      return reply.header('cache-control', 'private, max-age=21600').type('image/png').send(png);
+    });
+
+    app.post<{ Params: { name: string }; Body: { action?: unknown; target?: unknown } | undefined }>('/api/minecraft/players/:name/action', async (req) => {
+      const { name } = req.params;
+      const action = req.body?.action;
+      if (!PLAYER_ACTIONS.includes(action as MinecraftPlayerAction)) throw new MainframeError('invalid_input', 'Unbekannte Aktion.', 400);
+      const target = typeof req.body?.target === 'string' ? req.body.target : undefined;
+      const commands = actionCommands(action as MinecraftPlayerAction, name, target);
+      const me = await installedApp();
+      if (me.state !== 'running') throw new MainframeError('not_running', 'Das geht nur, während der Server läuft.', 409);
+      const list = await rcon('list uuids');
+      if (list === null) throw new MainframeError('not_ready', 'Der Server startet noch. Versuch es gleich nochmal.', 409);
+      // Streiche und Teleport nur bei Spielern, die gerade da sind.
+      const needsOnline = !['op', 'deop', 'whitelist-add', 'whitelist-remove', 'ban', 'pardon'].includes(action as string);
+      const online = parseListUuids(list).map((p) => p.name.toLowerCase());
+      if (needsOnline && !online.includes(name.toLowerCase())) throw new MainframeError('not_online', `${name} ist gerade nicht online.`, 409);
+      if (action === 'tp' && !online.includes(target!.toLowerCase())) throw new MainframeError('not_online', `${target} ist gerade nicht online.`, 409);
+      const outputs: string[] = [];
+      for (const c of commands) {
+        const out = await rcon(c);
+        if (out === null) throw new MainframeError('not_ready', 'Der Server hat nicht geantwortet. Versuch es gleich nochmal.', 409);
+        outputs.push(out.trim());
+      }
+      app.events?.add('info', `Minecraft: ${action} ${name}${target && isPlayerName(target) ? ` → ${target}` : ''}`);
+      return { output: outputs.join('\n') };
+    });
   };
 }

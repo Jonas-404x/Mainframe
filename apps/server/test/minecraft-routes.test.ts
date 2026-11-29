@@ -354,3 +354,69 @@ describe('Minecraft Teil 2', () => {
     expect(res.statusCode).toBe(400);
   });
 });
+
+describe('Minecraft Spieler', () => {
+  const STEVE = '069a79f4-44e9-4726-a5be-fca90e38aaf5';
+  const ALEX = '853c80ef-3c37-49fd-aa49-938b674adae6';
+  const dataDir = () => path.join(dataRoot, 'apps', 'minecraft', 'data');
+  const write = (rel: string, data: string) => {
+    const f = path.join(dataDir(), rel);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, data);
+  };
+  const online = (args: string[]) => (args[1] === 'list uuids' ? `There are 1 of a max of 20 players online: Steve (${STEVE})` : 'ok');
+
+  it('listet Spieler aus den Server-Dateien und markiert, wer online ist', async () => {
+    const { app, cookie, compose } = await setup();
+    compose.execFn = online;
+    write('usercache.json', JSON.stringify([{ name: 'Steve', uuid: STEVE }, { name: 'Alex', uuid: ALEX }]));
+    write('ops.json', JSON.stringify([{ name: 'Alex', uuid: ALEX, level: 4 }]));
+    write('banned-players.json', JSON.stringify([{ name: 'Alex', uuid: ALEX }]));
+    write(`world/playerdata/${ALEX}.dat`, 'x');
+    const res = await app.inject({ method: 'GET', url: '/api/minecraft/players', headers: { cookie } });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.running).toBe(true);
+    expect(body.players.map((p: { name: string }) => p.name)).toEqual(['Steve', 'Alex']);
+    expect(body.players[0]).toMatchObject({ online: true, op: false });
+    expect(body.players[1]).toMatchObject({ online: false, op: true, banned: true });
+    expect(body.players[1].lastSeen).not.toBeNull();
+  });
+
+  it('liest Statistiken auch bei gestopptem Server und weist schräge IDs ab', async () => {
+    const { app, cookie, state } = await setup();
+    state.running = false;
+    write(`world/stats/${STEVE}.json`, JSON.stringify({ stats: { 'minecraft:custom': { 'minecraft:deaths': 2 } } }));
+    const ok = await app.inject({ method: 'GET', url: `/api/minecraft/players/${STEVE}/stats`, headers: { cookie } });
+    expect(ok.json()).toMatchObject({ deaths: 2 });
+    expect((await app.inject({ method: 'GET', url: `/api/minecraft/players/${ALEX}/stats`, headers: { cookie } })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: '/api/minecraft/players/..%2F..%2Fx/stats', headers: { cookie } })).statusCode).toBe(400);
+  });
+
+  it('führt feste Aktionen aus, Streiche nur bei Online-Spielern', async () => {
+    const { app, cookie, compose } = await setup();
+    compose.execFn = online;
+    const act = (name: string, payload: object) => app.inject({ method: 'POST', url: `/api/minecraft/players/${name}/action`, headers: { cookie }, payload });
+    expect((await act('Steve', { action: 'lightning' })).statusCode).toBe(200);
+    expect(compose.calls.at(-1)).toContain('summon minecraft:lightning_bolt');
+    expect((await act('Alex', { action: 'op' })).statusCode).toBe(200);
+    expect(compose.calls.at(-1)).toContain('"op Alex"');
+    expect((await act('Alex', { action: 'creeper' })).statusCode).toBe(409);
+    expect((await act('Steve', { action: 'tp', target: 'Alex' })).statusCode).toBe(409);
+    expect((await act('Steve', { action: 'stop' })).statusCode).toBe(400);
+    expect((await act('Steve%20%40a', { action: 'op' })).statusCode).toBe(400);
+  });
+
+  it('Aktionen brauchen einen laufenden Server', async () => {
+    const { app, cookie, state } = await setup();
+    state.running = false;
+    const res = await app.inject({ method: 'POST', url: '/api/minecraft/players/Steve/action', headers: { cookie }, payload: { action: 'op' } });
+    expect(res.statusCode).toBe(409);
+  });
+
+  it('Skin: 404, wenn Mojang den Namen nicht kennt', async () => {
+    const { app, cookie } = await setup();
+    expect((await app.inject({ method: 'GET', url: '/api/minecraft/skins/Steve', headers: { cookie } })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: '/api/minecraft/skins/a.b', headers: { cookie } })).statusCode).toBe(400);
+  });
+});
