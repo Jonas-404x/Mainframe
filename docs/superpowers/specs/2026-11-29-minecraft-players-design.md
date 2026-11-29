@@ -9,7 +9,7 @@ The "Spieler" item in the Minecraft panel sidebar becomes a real page: who plays
 ## What it does
 
 - **List**: everyone who was ever on the server (`usercache.json`), plus ops, whitelist and bans. Online players come from `rcon list uuids`. Each row shows the player's head (skin), name, badges (online, OP, whitelist, banned) and when they were last seen (mtime of `<world>/playerdata/<uuid>.dat`).
-- **Skins**: the Mainframe server looks up the skin at Mojang by the player's UUID (`sessionserver.mojang.com` → texture URL on `textures.minecraft.net`); offline-mode UUIDs (version 3) get no skin, so nobody shows a stranger's skin and caches the PNG in memory for 6 hours. The browser only talks to Mainframe. The head is cut out of the skin with CSS (face plus hat layer, pixelated). Unknown players get a neutral placeholder.
+- **Skins**: the Mainframe server looks up the skin at Mojang by the player's UUID (`sessionserver.mojang.com` → texture URL on `textures.minecraft.net`); offline-mode UUIDs (version 3) get no skin, so nobody shows a stranger's skin. It caches the PNG in memory for 6 hours. The browser only talks to Mainframe. The head is cut out of the skin with CSS (face plus hat layer, pixelated). Unknown players get a neutral placeholder.
 - **Stats** (also while the server is off): from `<world>/stats/<uuid>.json`: play time, deaths, mob kills, player kills, distance (sum of all `*_one_cm`), jumps, blocks mined.
 - **Manage** (server must run): OP / de-OP, whitelist add / remove, kick, ban, pardon. Kick and ban ask for confirmation.
 - **Pranks** (only online players): lightning, creeper hiss behind the player, ghast scream, levitation for 3 s, teleport to another online player.
