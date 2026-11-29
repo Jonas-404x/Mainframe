@@ -6,6 +6,10 @@ import { MainframeError } from '../errors.ts';
 import { lanSubnet } from '../network/scanner.ts';
 import { createMinecraftPrepare, fetchReleases, MINECRAFT_ID } from './logic.ts';
 import { deleteMod, listMods, saveMod } from './mods.ts';
+import fs from 'node:fs/promises';
+import { atomicWrite, readRegular } from './files.ts';
+import { GAME_RULES, isPng64, parseGameRule, parseList, parseProperties, parseTps, updateProperties, validateGameRule, validateProperties, EDITABLE_PROPERTIES } from './props.ts';
+import { archiveWorld, listWorlds } from './worlds.ts';
 
 export interface MinecraftDeps {
   fetchImpl?: typeof fetch;
@@ -14,6 +18,8 @@ export interface MinecraftDeps {
 }
 
 const MAX_UPLOAD = 100 * 1024 * 1024;
+const MAX_ICON = 256 * 1024;
+const MAX_PROPS = 1024 * 1024;
 
 /** Versionsliste höchstens einmal pro Stunde bei Mojang holen. */
 function cachedReleases(fetchImpl: typeof fetch) {
@@ -37,6 +43,48 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
     const values = () => engine.values(MINECRAFT_ID);
     const modDir = (v: Record<string, string>) => (v.serverType === 'PAPER' ? 'plugins' : 'mods');
     const modPath = async () => path.join(engine.appDataDir(MINECRAFT_ID), modDir(await values()));
+    const dataDir = () => engine.appDataDir(MINECRAFT_ID);
+    const propsFile = () => path.join(dataDir(), 'server.properties');
+    // Fehlt die Datei, ist sie leer. Jeder andere Lesefehler bricht ab, sonst würde Speichern alles andere löschen.
+    const readProps = async () => (await readRegular(propsFile(), MAX_PROPS))?.toString('utf8') ?? '';
+    // Zeitpunkt der letzten Änderung an Datei oder Icon; wirkt erst nach dem nächsten Start.
+    let editedAt: number | null = null;
+    const markEdited = () => { editedAt = Date.now(); };
+    let worldBusy = false;
+    // Lesen, ändern, schreiben nacheinander: zwei gleichzeitige Speicherungen würden sich sonst überschreiben.
+    let propsQueue: Promise<unknown> = Promise.resolve();
+
+    const installedApp = async () => {
+      const me = (await engine.list()).find((a) => a.id === MINECRAFT_ID);
+      if (!me) throw new MainframeError('not_installed', 'Der Minecraft-Server ist nicht eingerichtet.', 404);
+      return me;
+    };
+    const startedAt = async (): Promise<number | null> => {
+      const info = await engine.inspect(MINECRAFT_ID).catch(() => null);
+      const at = info?.containers.find((c) => c.startedAt)?.startedAt;
+      return at ? Date.parse(at) : null;
+    };
+    const restartNeeded = async (running: boolean) => {
+      if (editedAt === null) return false;
+      if (!running) return false;
+      const at = await startedAt();
+      return at === null || editedAt > at;
+    };
+    /** rcon-cli ohne Fehler nach außen: null, wenn der Server (noch) nicht antwortet. */
+    const rcon = async (command: string): Promise<string | null> => {
+      try {
+        return await engine.exec(MINECRAFT_ID, 'minecraft', ['rcon-cli', command]);
+      } catch {
+        return null;
+      }
+    };
+    const writeProps = (changes: Record<string, string>) => {
+      const run = propsQueue.catch(() => {}).then(async () => {
+        await atomicWrite(dataDir(), 'server.properties', updateProperties(await readProps(), changes), dataDir());
+      });
+      propsQueue = run;
+      return run;
+    };
 
     app.get('/api/minecraft/versions', async () => releases());
 
@@ -88,6 +136,14 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
         app.events?.add('info', `Minecraft: ${req.params.name} hochgeladen`);
         return reply.code(204).send();
       });
+      scope.put('/api/minecraft/icon', { bodyLimit: MAX_ICON }, async (req, reply) => {
+        await installedApp();
+        if (!Buffer.isBuffer(req.body) || !isPng64(req.body)) throw new MainframeError('invalid_input', 'Das Icon muss ein PNG mit 64 × 64 Pixeln sein.', 400);
+        await atomicWrite(dataDir(), 'server-icon.png', req.body, dataDir());
+        markEdited();
+        app.events?.add('info', 'Minecraft: Server-Icon geändert');
+        return reply.code(204).send();
+      });
     });
 
     app.delete<{ Params: { name: string } }>('/api/minecraft/mods/:name', async (req, reply) => {
@@ -110,5 +166,115 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
         app.hub.broadcast({ type: 'apps', data: await engine.list().catch(() => []) });
       }
     });
+
+    app.get('/api/minecraft/properties', async () => {
+      const me = await installedApp();
+      const all = parseProperties(await readProps());
+      const out: Record<string, string> = {};
+      for (const key of Object.keys(EDITABLE_PROPERTIES)) {
+        const v = all.get(key);
+        if (v !== undefined) out[key] = v;
+      }
+      return { values: out, restartNeeded: await restartNeeded(me.state === 'running') };
+    });
+
+    app.put<{ Body: Record<string, unknown> | undefined }>('/api/minecraft/properties', async (req) => {
+      const me = await installedApp();
+      const changes = validateProperties(req.body ?? {});
+      if (Object.keys(changes).length > 0) {
+        await writeProps(changes);
+        markEdited();
+        app.events?.add('info', 'Minecraft: Eigenschaften geändert');
+      }
+      return { restartNeeded: await restartNeeded(me.state === 'running') };
+    });
+
+    app.get('/api/minecraft/icon', async (_req, reply) => {
+      await installedApp();
+      const buf = await readRegular(path.join(dataDir(), 'server-icon.png'), MAX_ICON);
+      if (!buf) throw new MainframeError('not_found', 'Es gibt noch kein Icon.', 404);
+      return reply.header('cache-control', 'no-store').type('image/png').send(buf);
+    });
+
+    app.delete('/api/minecraft/icon', async (_req, reply) => {
+      await installedApp();
+      await fs.rm(path.join(dataDir(), 'server-icon.png'), { force: true });
+      markEdited();
+      return reply.code(204).send();
+    });
+
+    app.get('/api/minecraft/gamerules', async () => {
+      const me = await installedApp();
+      if (me.state !== 'running') throw new MainframeError('not_running', 'Spielregeln gehen nur, während der Server läuft.', 409);
+      const names = Object.keys(GAME_RULES);
+      const outputs = await Promise.all(names.map((n) => rcon(`gamerule ${n}`)));
+      if (outputs.every((o) => o === null)) throw new MainframeError('not_ready', 'Der Server startet noch. Versuch es gleich nochmal.', 409);
+      const rules: Record<string, string> = {};
+      names.forEach((n, i) => {
+        const v = outputs[i] === null ? null : parseGameRule(outputs[i]!);
+        if (v !== null) rules[n] = v;
+      });
+      return rules;
+    });
+
+    app.put<{ Body: { name?: unknown; value?: unknown } | undefined }>('/api/minecraft/gamerules', async (req) => {
+      const me = await installedApp();
+      const { name, value } = validateGameRule(req.body?.name, req.body?.value);
+      if (me.state !== 'running') throw new MainframeError('not_running', 'Spielregeln gehen nur, während der Server läuft.', 409);
+      const out = await rcon(`gamerule ${name} ${value}`);
+      if (out === null) throw new MainframeError('not_ready', 'Der Server startet noch. Versuch es gleich nochmal.', 409);
+      app.events?.add('info', `Minecraft: Spielregel ${name} = ${value}`);
+      return { name, value };
+    });
+
+    app.get('/api/minecraft/status', async () => {
+      const me = await installedApp();
+      const running = me.state === 'running';
+      const [list, tick, at] = running ? await Promise.all([rcon('list'), rcon('tick query'), startedAt()]) : [null, null, null];
+      const players = list === null ? null : parseList(list);
+      return {
+        online: players?.online ?? null,
+        max: players?.max ?? null,
+        tps: tick === null ? null : parseTps(tick),
+        startedAt: at === null ? null : new Date(at).toISOString(),
+        restartNeeded: await restartNeeded(running),
+      };
+    });
+
+    app.get('/api/minecraft/worlds', async () => {
+      await installedApp();
+      const props = parseProperties(await readProps());
+      const level = props.get('level-name') || 'world';
+      return { ...(await listWorlds(dataDir(), level)), seed: props.get('level-seed') ?? '' };
+    });
+
+    app.post<{ Body: { seed?: unknown } | undefined }>('/api/minecraft/world/new', async (req) => {
+      const raw = req.body?.seed ?? '';
+      if (typeof raw !== 'string' || raw.length > 64 || /[\r\n]/.test(raw)) {
+        throw new MainframeError('invalid_input', 'Der Seed darf höchstens 64 Zeichen haben.', 400);
+      }
+      await installedApp();
+      if (worldBusy) throw new MainframeError('busy', 'Es wird schon eine neue Welt erzeugt.', 409);
+      worldBusy = true;
+      try {
+        const level = parseProperties(await readProps()).get('level-name') || 'world';
+        if (!/^[A-Za-z0-9_-]+$/.test(level)) throw new MainframeError('invalid_input', 'Der Weltname in server.properties ist ungewöhnlich, so mache ich da nichts.', 400);
+        // Eigener Stopp und Start, kein Absturz (Verlauf, Server-Monitor).
+        app.insights?.userAction(MINECRAFT_ID, 'stop');
+        // Exklusiv: solange laufen kein Start, Neustart oder Ändern dazwischen, die Welt wird nur bei gestopptem Server verschoben.
+        const { result: archived, wasRunning } = await engine.withStopped(MINECRAFT_ID, async () => {
+          const moved = await archiveWorld(dataDir(), level);
+          await writeProps({ 'level-seed': raw.trim() });
+          app.insights?.userAction(MINECRAFT_ID, 'start');
+          return moved;
+        });
+        app.events?.add('info', archived ? `Minecraft: neue Welt, alte liegt in ${archived}` : 'Minecraft: neue Welt');
+        return { archived, started: wasRunning };
+      } finally {
+        worldBusy = false;
+        app.hub.broadcast({ type: 'apps', data: await engine.list().catch(() => []) });
+      }
+    });
+
   };
 }

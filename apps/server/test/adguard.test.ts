@@ -99,6 +99,7 @@ describe('AdGuard-Routen', () => {
     reconfigure: async () => { throw new Error('nicht im Test'); },
     exec: async () => '',
     appDataDir: (id: string) => id,
+    withStopped: async <T>(_id: string, fn: () => Promise<T>) => ({ result: await fn(), wasRunning: false }),
     };
   }
 

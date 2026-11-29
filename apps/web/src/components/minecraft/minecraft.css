@@ -90,6 +90,12 @@
   user-select: all;
   overflow-wrap: anywhere;
 }
+@media (max-width: 420px) {
+  .mc-address {
+    font-size: 1.375rem;
+    overflow-wrap: normal;
+  }
+}
 .mc-connect-note {
   flex-basis: 100%;
   margin: 0;
@@ -187,12 +193,429 @@
   white-space: nowrap;
 }
 
+/* ---------- Panel mit eigener Leiste (Entwurf A) ---------- */
+
+.page.mc-panel {
+  display: grid;
+  gap: var(--space-5);
+  align-items: start;
+}
+@media (min-width: 768px) {
+  .page.mc-panel {
+    grid-template-columns: 224px minmax(0, 1fr);
+  }
+  .mc-side {
+    position: sticky;
+    top: var(--space-4);
+  }
+}
+.mc-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.mc-side-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.mc-side-icon {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-s);
+  image-rendering: pixelated;
+}
+.mc-side-icon-empty {
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.mc-side-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.mc-side-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.mc-num {
+  font-variant-numeric: tabular-nums;
+}
+.mc-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.mc-nav-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mc-nav-title {
+  display: block;
+  padding: 0 var(--space-2) var(--space-1);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.mc-nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-s);
+  color: var(--text);
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-press) var(--ease-out),
+    scale var(--dur-press) var(--ease-out);
+}
+.mc-nav-item svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+a.mc-nav-item:hover {
+  background: var(--surface-hover);
+}
+a.mc-nav-item:active {
+  scale: 0.98;
+}
+.mc-nav-item.active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.mc-nav-item.active svg {
+  color: var(--accent-text);
+}
+.mc-nav-soon {
+  color: var(--text-secondary);
+  cursor: default;
+}
+.mc-nav-soon svg {
+  opacity: 0.6;
+}
+.mc-soon {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-sunken);
+  font-size: 0.6875rem;
+  color: var(--text-secondary);
+}
+/* Handy: Leiste wird eine wischbare Reihe, nur die fertigen Bereiche */
+@media (max-width: 767px) {
+  .mc-nav {
+    flex-direction: row;
+    gap: 2px;
+    overflow-x: auto;
+    margin: 0 calc(-1 * var(--space-4));
+    padding: 0 var(--space-4) var(--space-1);
+    scrollbar-width: none;
+    mask-image: linear-gradient(to right, transparent, #000 var(--space-4), #000 calc(100% - var(--space-5)), transparent);
+  }
+  .mc-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .mc-nav-group,
+  .mc-nav-group ul {
+    display: contents;
+  }
+  .mc-nav-title,
+  .mc-nav-group li:has(.mc-nav-soon) {
+    display: none;
+  }
+  .mc-nav-item {
+    min-height: var(--tap);
+    padding: 0 var(--space-3);
+  }
+}
+
+.mc-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.mc-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.mc-head h1 {
+  margin: 0;
+}
+.mc-head .toolbar {
+  margin: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mc-page {
+    animation: fade-in 220ms ease-out;
+  }
+}
+.mc-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.mc-page h2 {
+  margin: 0;
+}
+.mc-form-actions,
+.mc-save-bar,
+.mc-motd-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+.mc-form-actions {
+  justify-content: flex-end;
+}
+.mc-save-bar .toolbar,
+.mc-motd-foot .toolbar {
+  margin: 0;
+}
+.mc-stack-tight {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* Übersicht */
+.mc-connect {
+  flex-direction: column;
+  align-items: stretch;
+}
+.mc-connect-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-4);
+}
+.mc-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: var(--space-3);
+}
+.mc-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.mc-tile-value {
+  font-size: 1.375rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.mc-tile[data-warn] .mc-tile-value,
+.mc-warn-text {
+  color: var(--warn);
+}
+
+/* Serverliste wie im Spiel: bewusst dunkel, unabhängig vom Theme */
+.mc-serverlist {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-2);
+  border-radius: var(--radius-s);
+  background: #151515;
+  color: #aaaaaa;
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  line-height: 1.35;
+  overflow: hidden;
+}
+.mc-serverlist-icon {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  image-rendering: pixelated;
+}
+.mc-serverlist-icon-empty {
+  display: block;
+  background: repeating-conic-gradient(#2a2a2a 0 25%, #333 0 50%) 0 0 / 16px 16px;
+}
+.mc-serverlist-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.mc-serverlist-top {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.mc-serverlist-name {
+  color: #ffffff;
+}
+.mc-serverlist-players {
+  font-variant-numeric: tabular-nums;
+}
+.mc-motd {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.mc-motd-line {
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* MOTD-Editor */
+.mc-codes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.mc-code {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--separator);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+  transition: scale var(--dur-press) var(--ease-out);
+}
+.mc-code:active {
+  scale: 0.92;
+}
+.mc-code:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+.mc-codes-sep {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--separator);
+}
+.mc-fmt-l {
+  font-weight: 700;
+}
+.mc-fmt-o {
+  font-style: italic;
+}
+.mc-fmt-n {
+  text-decoration: underline;
+}
+.mc-fmt-m {
+  text-decoration: line-through;
+}
+.mc-motd-input {
+  width: 100%;
+  font-family: var(--font-mono);
+  min-height: 4.5em;
+  resize: vertical;
+  line-height: 1.5;
+}
+.mc-templates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: var(--space-2);
+}
+.mc-template {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: var(--space-2);
+  border-radius: var(--radius-s);
+  border: 1px solid var(--separator);
+  background: #151515;
+  color: #aaaaaa;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-press) var(--ease-out),
+    scale var(--dur-press) var(--ease-out);
+}
+.mc-template:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.mc-template:active:not(:disabled) {
+  scale: 0.98;
+}
+.mc-template-name {
+  font-family: var(--font-ui);
+  color: #ffffff;
+  font-weight: 600;
+}
+.mc-icon-drop {
+  justify-content: flex-start;
+}
+.mc-icon-big {
+  width: 64px;
+  height: 64px;
+  border-radius: 6px;
+  image-rendering: pixelated;
+}
+
+/* Welten, Gefahrenzone */
+.mc-world {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.mc-world-name {
+  font-weight: 600;
+}
+.mc-danger {
+  border: 1px solid var(--danger-soft);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mc-type,
-  .mc-drop {
+  .mc-drop,
+  .mc-code,
+  .mc-template,
+  .mc-nav-item {
     transition: none;
   }
-  .mc-type:active {
+  .mc-type:active,
+  .mc-code:active,
+  .mc-template:active,
+  a.mc-nav-item:active {
     scale: none;
   }
 }
