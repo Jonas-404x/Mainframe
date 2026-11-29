@@ -33,6 +33,12 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Only plain paths: they go into fstab and the systemd unit without quoting.
+if [[ ! "$HDD_MOUNT" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+  echo "--hdd-mount darf nur Buchstaben, Ziffern, . _ - und / enthalten." >&2
+  exit 1
+fi
+
 if [[ $EUID -ne 0 ]]; then
   echo "Bitte mit sudo starten: sudo bash $0" >&2
   exit 1
@@ -47,11 +53,10 @@ ok() { printf '   ok: %s\n' "$*"; }
 did() { printf '   neu: %s\n' "$*"; }
 
 # The person who ran sudo (their SSH key decides whether password login may be turned off).
+# Empty when run as root directly: then nobody is guessed.
 admin_user() {
   if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != root ]]; then
     echo "$SUDO_USER"
-  else
-    getent passwd 1000 | cut -d: -f1
   fi
 }
 
@@ -61,7 +66,10 @@ write_if_changed() {
   if [[ -f "$file" ]] && [[ "$(cat "$file")" == "$content" ]]; then
     return 1
   fi
-  printf '%s\n' "$content" > "$file"
+  if ! printf '%s\n' "$content" > "$file"; then
+    echo "   Fehler: $file ließ sich nicht schreiben." >&2
+    exit 1
+  fi
   return 0
 }
 
@@ -79,12 +87,13 @@ grow_root() {
   log "SSD ganz nutzen"
   local lv vg free
   lv=$(findmnt -no SOURCE /)
+  command -v lvs >/dev/null 2>&1 || { ok "kein LVM, nichts zu tun"; return; }
   if ! vg=$(lvs --noheadings -o vg_name "$lv" 2>/dev/null | tr -d ' ') || [[ -z "$vg" ]]; then
     ok "kein LVM, nichts zu tun"
     return
   fi
-  free=$(vgs --noheadings --units b --nosuffix -o vg_free "$vg" | tr -d ' ')
-  if [[ "${free%%.*}" -gt $((1024 * 1024 * 1024)) ]]; then
+  free=$(vgs --noheadings -o vg_free_count "$vg" | tr -d ' ')
+  if [[ "$free" -gt 0 ]]; then
     lvextend -r -l +100%FREE "$lv"
     did "$lv vergrößert"
   else
@@ -96,10 +105,17 @@ setup_ssh() {
   log "SSH nur mit Schlüssel"
   local user home keys conf=/etc/ssh/sshd_config.d/10-keys-only.conf
   user=$(admin_user)
+  if [[ -z "$user" ]]; then
+    echo "   Übersprungen: bitte als normaler Benutzer mit sudo starten, nicht direkt als root."
+    return
+  fi
   home=$(getent passwd "$user" | cut -d: -f6)
   keys="$home/.ssh/authorized_keys"
-  if [[ ! -s "$keys" ]]; then
-    echo "   Übersprungen: $keys ist leer. Erst einen SSH-Schlüssel hinterlegen, sonst sperrst du dich aus."
+  # ssh-keygen -l liest nur gültige Schlüssel; Kommentare allein reichen nicht. sshd verlangt
+  # außerdem, dass die Datei dem Benutzer gehört und für andere nicht beschreibbar ist.
+  if [[ ! -s "$keys" ]] || ! ssh-keygen -l -f "$keys" >/dev/null 2>&1 \
+    || [[ "$(stat -c %U "$keys")" != "$user" ]] || (( 8#$(stat -c %a "$keys") & 8#022 )); then
+    echo "   Übersprungen: kein gültiger SSH-Schlüssel in $keys (oder falsche Rechte). Sonst sperrst du dich aus."
     return
   fi
   if write_if_changed "$conf" "PasswordAuthentication no
@@ -169,8 +185,11 @@ setup_mainframe() {
     did "nach $APP_DIR geholt"
   fi
   after=$(git -C "$APP_DIR" rev-parse HEAD)
-  if [[ "$before" != "$after" || ! -d "$APP_DIR/apps/web/dist" ]]; then
+  # Merkt sich den zuletzt fertig gebauten Stand, damit ein abgebrochener Build nachgeholt wird.
+  local marker="$APP_DIR/.mainframe-built"
+  if [[ "$before" != "$after" || "$(cat "$marker" 2>/dev/null)" != "$after" || ! -d "$APP_DIR/node_modules" || ! -d "$APP_DIR/apps/web/dist" ]]; then
     (cd "$APP_DIR" && npm ci --no-audit --no-fund >/dev/null && npm run build -w apps/web >/dev/null)
+    echo "$after" > "$marker"
     did "gebaut ($(git -C "$APP_DIR" log --oneline -1))"
     changed=1
   else
@@ -229,7 +248,12 @@ setup_hdd() {
   fi
   install -d "$HDD_MOUNT"
   line="UUID=$HDD_UUID $HDD_MOUNT ntfs3 defaults,nofail,x-systemd.device-timeout=10s,uid=1000,gid=1000,umask=022 0 0"
-  if grep -q "^UUID=$HDD_UUID " /etc/fstab; then
+  local target
+  target=$(awk -v u="UUID=$HDD_UUID" '$1 == u {print $2; exit}' /etc/fstab)
+  if [[ -n "$target" && "$target" != "$HDD_MOUNT" ]]; then
+    echo "   Fehler: /etc/fstab hängt die Platte schon unter $target ein, nicht unter $HDD_MOUNT. Bitte von Hand klären." >&2
+    exit 1
+  elif [[ -n "$target" ]]; then
     ok "steht in /etc/fstab"
   else
     printf '%s\n' "$line" >> /etc/fstab
@@ -237,6 +261,10 @@ setup_hdd() {
     did "in /etc/fstab eingetragen"
   fi
   if mountpoint -q "$HDD_MOUNT"; then
+    if [[ "$(findmnt -no UUID "$HDD_MOUNT")" != "$HDD_UUID" ]]; then
+      echo "   Fehler: unter $HDD_MOUNT hängt eine andere Platte." >&2
+      exit 1
+    fi
     ok "eingehängt unter $HDD_MOUNT"
   else
     mount "$HDD_MOUNT"
@@ -251,7 +279,7 @@ setup_hdd() {
     if write_if_changed /etc/udev/rules.d/90-mainframe-hdd.rules \
       "ACTION==\"add\", SUBSYSTEM==\"usb\", ATTR{idVendor}==\"$vendor\", ATTR{idProduct}==\"$product\", TEST==\"power/control\", ATTR{power/control}=\"on\""; then
       udevadm control --reload
-      udevadm trigger --subsystem-match=usb --attr-match=idVendor="$vendor" --attr-match=idProduct="$product"
+      udevadm trigger --action=add --subsystem-match=usb --attr-match=idVendor="$vendor" --attr-match=idProduct="$product"
       did "USB-Stromsparen für $vendor:$product aus"
     else
       ok "USB-Stromsparen schon aus"
@@ -312,6 +340,9 @@ setup_samba() {
 
 setup_monitor() {
   log "Server-Monitor"
+  # Mainframe legt den Monitor-Schlüssel beim Start an; kurz darauf warten.
+  local i
+  for i in $(seq 30); do [[ -f "$DATA_DIR/kiosk-key" ]] && break; sleep 1; done
   bash "$APP_DIR/scripts/linux/mainframe-monitor.sh" --port "$PORT" --data "$DATA_DIR"
 }
 
@@ -326,14 +357,22 @@ setup_firewall() {
     return
   fi
   apt-get install -y -qq ufw >/dev/null
-  for port in 22/tcp 80/tcp 445/tcp; do
+  # Die laufende SSH-Verbindung und alle echten SSH-Ports zuerst erlauben, damit niemand rausfliegt.
+  local client="${SSH_CLIENT%% *}" sshports p
+  sshports=$(sshd -T 2>/dev/null | awk '$1 == "port" {print $2}' | sort -u)
+  for p in ${sshports:-22}; do
+    if [[ -n "$client" ]]; then ufw allow from "$client" to any port "$p" proto tcp >/dev/null; fi
+    ufw allow from "$cidr" to any port "$p" proto tcp >/dev/null
+    ufw allow in on tailscale0 to any port "$p" proto tcp >/dev/null
+  done
+  for port in 80/tcp 445/tcp; do
     ufw allow from "$cidr" to any port "${port%/*}" proto "${port#*/}" >/dev/null
     ufw allow in on tailscale0 to any port "${port%/*}" proto "${port#*/}" >/dev/null
   done
   ufw default deny incoming >/dev/null
   ufw default allow outgoing >/dev/null
   ufw --force enable >/dev/null
-  ok "an: $cidr und Tailscale dürfen auf 22, 80 und 445"
+  ok "an: $cidr und Tailscale dürfen auf SSH (${sshports:-22}), 80 und 445"
 }
 
 tailscale_login() {
