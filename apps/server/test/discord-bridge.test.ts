@@ -443,6 +443,17 @@ describe('Discord bridge', () => {
       expect(infoChannel.send).not.toHaveBeenCalled();
       expect(bridge.notes().join(' ')).toContain('Verlauf lesen');
     });
+    it('removes cards that were switched off or moved, also after a restart', async () => {
+      const rules: any = { id: 'old-rules', channelId: 'info-placeholder', author: { id: 'bot-placeholder' }, embeds: [{ footer: { text: 'Mainframe · Info · regeln' } }],
+        delete: vi.fn(async () => {}) };
+      const status: any = { id: 'status-like', channelId: 'info-placeholder', author: { id: 'bot-placeholder' }, embeds: [{ title: 'Status' }], delete: vi.fn(async () => {}) };
+      infoChannel.messages.fetchPins.mockResolvedValue({ items: [{ message: rules }, { message: status }], hasMore: false });
+      await bridge.start();
+      await bridge.setCards([card('A')]);
+      expect(rules.delete).toHaveBeenCalledTimes(1);
+      expect(status.delete).not.toHaveBeenCalled();
+      expect(infoChannel.send).toHaveBeenCalledTimes(1);
+    });
     it('never mistakes an info card for the status message', async () => {
       const info = { ...message, id: 'info-msg', embeds: [{ footer: { text: 'Mainframe · Info · chat' } }] };
       statusChannel.messages.fetchPins.mockResolvedValue({ items: [{ message: info }], hasMore: false });

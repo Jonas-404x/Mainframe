@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Info cards in every Discord channel
+
+- **Every channel gets its own card** that says what it is for: Willkommen (greeting with links to all channels and the address), Regeln (your rules, one per line, with sensible defaults), Befehle (all commands, so nobody has to guess `/hilfe`), Serveradresse, Updates, Server-Status and Minecraft-Chat
+- **Channels are found automatically** by their name (`willkommen`, `regeln`, `befehle`, `serveradresse`, `updates`, also with emojis in front); on the Discord page each card can be moved to another channel or switched off
+- The two fixed fields for the commands and address channel are replaced by this; values already saved are kept
+- Cards that are switched off or moved are removed again, and channel names match whole words only (`new-seeds` is not `news`)
+
 ### Discord commands and info cards
 
 - **Slash commands** for everyone on the Discord server, answered as cards: `/status`, `/online`, `/spielzeit Name`, `/stats Name` (play time, deaths, kills, mined blocks, distance, jumps, with the player's skin), `/top` (leaderboards for play time, deaths, mob kills, mined blocks, distance or jumps), `/adresse`, `/version` and `/hilfe`. Player names are suggested while typing

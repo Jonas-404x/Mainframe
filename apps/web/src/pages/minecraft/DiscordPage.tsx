@@ -1,12 +1,23 @@
 import { useEffect, useState } from 'react';
-import type { DiscordEvents, DiscordInfo } from '@mainframe/shared';
+import type { DiscordCardKey, DiscordEvents, DiscordInfo } from '@mainframe/shared';
 import { api, errorText } from '../../api/client.ts';
 import { Disclosure } from '../../components/Disclosure.tsx';
+import { Select } from '../../components/Select.tsx';
 import { Group, Row, Switch } from '../settings/Row.tsx';
 
-type Ids = Pick<DiscordInfo, 'guildId' | 'statusChannelId' | 'chatChannelId' | 'commandsChannelId' | 'addressChannelId' | 'serverName' | 'address'>;
-type IdKey = Exclude<keyof Ids, 'serverName' | 'address'>;
-const EMPTY: Ids = { guildId: '', statusChannelId: '', chatChannelId: '', commandsChannelId: '', addressChannelId: '', serverName: '', address: '' };
+type Ids = Pick<DiscordInfo, 'guildId' | 'statusChannelId' | 'chatChannelId' | 'serverName' | 'address' | 'rules'>;
+type IdKey = 'guildId' | 'statusChannelId' | 'chatChannelId';
+const EMPTY: Ids = { guildId: '', statusChannelId: '', chatChannelId: '', serverName: '', address: '', rules: '' };
+
+const CARDS: { key: DiscordCardKey; label: string; hint: string }[] = [
+  { key: 'willkommen', label: 'Willkommen', hint: 'Begrüßung mit allen Kanälen und der Adresse.' },
+  { key: 'regeln', label: 'Regeln', hint: 'Deine Regeln als Liste (unten änderbar).' },
+  { key: 'befehle', label: 'Befehle', hint: 'Alle Befehle, damit jeder weiß, was geht.' },
+  { key: 'adresse', label: 'Serveradresse', hint: 'Adresse, Version und wie man beitritt.' },
+  { key: 'updates', label: 'Updates', hint: 'Wofür der Kanal da ist.' },
+];
+const AUTO = '';
+const OFF = 'off';
 
 const EVENT_SWITCHES: { key: keyof DiscordEvents; label: string; hint: string }[] = [
   { key: 'chat', label: 'Chat aus Minecraft', hint: 'Was im Spiel geschrieben wird, mit Name und Kopf.' },
@@ -21,9 +32,7 @@ const EVENT_SWITCHES: { key: keyof DiscordEvents; label: string; hint: string }[
 const ID_FIELDS: { key: IdKey; label: string; hint: string }[] = [
   { key: 'guildId', label: 'Server-ID', hint: 'Rechtsklick auf dein Server-Symbol › Server-ID kopieren.' },
   { key: 'statusChannelId', label: 'Status-Kanal', hint: 'Kanal für die Statusnachricht, z. B. 📡mc-status.' },
-  { key: 'chatChannelId', label: 'Chat-Kanal', hint: 'Kanal für Chat und Ereignisse, z. B. 💬minecraft-chat. Bekommt eine Info-Karte.' },
-  { key: 'commandsChannelId', label: 'Befehle-Kanal', hint: 'Optional, z. B. 🤖befehle. Bekommt eine Karte mit allen Befehlen.' },
-  { key: 'addressChannelId', label: 'Adress-Kanal', hint: 'Optional, z. B. 🌐serveradresse. Bekommt eine Karte mit Adresse und Version.' },
+  { key: 'chatChannelId', label: 'Chat-Kanal', hint: 'Kanal für Chat und Ereignisse, z. B. 💬minecraft-chat.' },
 ];
 
 // Wie auf dem Server: Hostname oder IP, optional mit Port.
@@ -81,7 +90,17 @@ export function DiscordPage() {
 
   const dirty = info !== null && (Object.keys(EMPTY) as (keyof Ids)[]).some((k) => ids[k].trim() !== (info[k] ?? ''));
   const badAddress = !ADDRESS_RE.test(ids.address.trim());
-  const invalid = ID_FIELDS.some((f) => !ID_RE.test(ids[f.key].trim())) || badAddress;
+  const badRules = ids.rules.length > 1500 || ids.rules.split('\n').length > 20;
+  const invalid = ID_FIELDS.some((f) => !ID_RE.test(ids[f.key].trim())) || badAddress || badRules;
+  const channelName = (id: string | null | undefined) => (id ? info?.channels?.find((c) => c.id === id)?.name ?? 'unbekannter Kanal' : null);
+  const cardOptions = (key: DiscordCardKey) => {
+    const auto = channelName(info?.cardChannels[key] && !info.cards[key] ? info.cardChannels[key] : null);
+    return [
+      { value: AUTO, label: auto ? `Automatisch · #${auto}` : 'Automatisch · keiner gefunden' },
+      ...(info?.channels ?? []).map((c) => ({ value: c.id, label: `#${c.name}` })),
+      { value: OFF, label: 'Keine Karte' },
+    ];
+  };
   const tone = info?.state === 'connected' ? 'ok' : info?.state === 'error' ? 'bad' : 'idle';
 
   return (
@@ -163,6 +182,36 @@ export function DiscordPage() {
         </Row>
       </Group>
 
+      <Group
+        title="Info-Karten"
+        footer={info?.channels ? 'In jedem Kanal steht oben angeheftet, wofür er da ist. „Automatisch“ sucht einen Kanal mit passendem Namen, z. B. „regeln“ oder „befehle“. Status- und Chat-Kanal bekommen immer eine Karte.' : 'Sobald der Bot verbunden ist, kannst du hier die Kanäle auswählen. Bis dahin sucht er sie automatisch am Namen.'}
+      >
+        {CARDS.map((c) => (
+          <Row key={c.key} label={c.label} hint={c.hint}>
+            <Select
+              ariaLabel={`Kanal für ${c.label}`}
+              value={info?.cards[c.key] ?? AUTO}
+              options={cardOptions(c.key)}
+              searchable
+              disabled={!info?.channels || busy}
+              onChange={(v) => info && void call('/api/discord', { method: 'PUT', body: JSON.stringify({ cards: { [c.key]: v } }) }, `${c.label}: gespeichert.`, true)}
+            />
+          </Row>
+        ))}
+        <Row label="Regeln" hint="Eine Regel pro Zeile. Leer = Standardregeln (freundlich sein, kein Griefing, keine Cheats, kein Spam, auf Admins hören)." id="dc-rules" stacked>
+          <textarea
+            id="dc-rules"
+            className="input"
+            rows={5}
+            maxLength={1500}
+            value={ids.rules}
+            onChange={(e) => setIds((s) => ({ ...s, rules: e.target.value }))}
+            disabled={!info || busy}
+            aria-invalid={badRules || undefined}
+          />
+        </Row>
+      </Group>
+
       <Group title="Kanäle" footer="In Discord unter Einstellungen › Erweitert den Entwicklermodus einschalten, dann gibt es „ID kopieren“ im Rechtsklick-Menü.">
         {ID_FIELDS.map((f) => (
           <Row key={f.key} label={f.label} hint={f.hint} id={`dc-${f.key}`}>
@@ -184,7 +233,7 @@ export function DiscordPage() {
         {msg ? (
           <span className={msg.ok ? 'small success' : 'error'} role={msg.ok ? 'status' : 'alert'}>{msg.text}</span>
         ) : (
-          <span className="hint">{badAddress ? 'Adresse wie „mc.beispiel.de“ oder „mc.beispiel.de:25565“.' : invalid ? 'Eine ID hat 17 bis 20 Ziffern.' : dirty ? 'Nicht gespeichert.' : ' '}</span>
+          <span className="hint">{badAddress ? 'Adresse wie „mc.beispiel.de“ oder „mc.beispiel.de:25565“.' : badRules ? 'Höchstens 20 Regeln.' : invalid ? 'Eine ID hat 17 bis 20 Ziffern.' : dirty ? 'Nicht gespeichert.' : ' '}</span>
         )}
         <div className="toolbar">
           {dirty && <button type="button" className="button" onClick={() => info && apply(info)} disabled={busy}>Verwerfen</button>}
@@ -204,8 +253,8 @@ export function DiscordPage() {
           <li>Auf discord.com/developers/applications eine Anwendung anlegen und unter „Bot“ einen Bot erstellen.</li>
           <li>Dort „Message Content Intent“ einschalten, sonst kommen Discord-Nachrichten nicht im Spiel an.</li>
           <li>Unter „OAuth2“ den Bot mit den Scopes „bot“ und „applications.commands“ auf deinen Server einladen (sonst gibt es keine Befehle wie /stats).</li>
-          <li>Im Status-Kanal braucht er: Kanal ansehen, Nachrichtenverlauf lesen, Nachrichten senden, Links einbetten, Dateien anhängen (für das Server-Icon), Nachrichten anheften. Im Chat-Kanal: Kanal ansehen, Nachrichtenverlauf lesen, Nachrichten senden, Links einbetten, Webhooks verwalten, Nachrichten anheften (für die Info-Karte). Im Befehle- und Adress-Kanal: Kanal ansehen, Nachrichtenverlauf lesen, Nachrichten senden, Links einbetten, Nachrichten anheften.</li>
-          <li>Token und die IDs hier eintragen und die Brücke einschalten. Befehle- und Adress-Kanal sind freiwillig.</li>
+          <li>Im Status-Kanal braucht er: Kanal ansehen, Nachrichtenverlauf lesen, Nachrichten senden, Links einbetten, Dateien anhängen (für das Server-Icon), Nachrichten anheften. Im Chat-Kanal: Kanal ansehen, Nachrichtenverlauf lesen, Nachrichten senden, Links einbetten, Webhooks verwalten, Nachrichten anheften (für die Info-Karte). In allen Kanälen mit Info-Karte (Willkommen, Regeln, Befehle, Adresse, Updates): Kanal ansehen, Nachrichtenverlauf lesen, Nachrichten senden, Links einbetten, Nachrichten anheften. Am einfachsten gibst du dem Bot die Rolle mit diesen Rechten für den ganzen Server.</li>
+          <li>Token und die drei IDs hier eintragen und die Brücke einschalten. Die anderen Kanäle findet der Bot selbst.</li>
         </ol>
       </Disclosure>
     </div>

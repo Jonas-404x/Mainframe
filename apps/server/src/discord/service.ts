@@ -6,16 +6,22 @@ import { parseList, parseProperties } from '../minecraft/props.ts';
 import { isPlayerName, listPlayers, parseListUuids, parsePlayerFile, readAllStats, readStats, safeLevelName } from '../minecraft/players.ts';
 import { createDiscordBridge, type DiscordBridge, type DiscordConfig } from './bridge.ts';
 import {
-  addressEmbed, errorEmbed, helpEmbed, infoCards, isTopCategory, onlineEmbed, playtimeEmbed, statsEmbed, topEmbed, versionEmbed,
-  type CommandCall, type Embed, type ServerFacts,
+  addressEmbed, errorEmbed, helpEmbed, infoCards, isTopCategory, onlineEmbed, playtimeEmbed, resolveCardChannels, statsEmbed, topEmbed, versionEmbed,
+  type Channel, type CommandCall, type Embed, type ServerFacts,
 } from './commands.ts';
 import { discordTellraw, motdToAnsi, parseMcLine, type McEvent } from './mclog.ts';
-import type { DiscordConfigStore, DiscordEvents } from './settings.ts';
+import type { CardKey, DiscordConfigStore, DiscordEvents } from './settings.ts';
 
 export type DiscordState = 'off' | 'incomplete' | 'starting' | 'connected' | 'error';
 
 export interface DiscordService {
-  state(): { state: DiscordState; error: string | null; warnings: string[] };
+  state(): {
+    state: DiscordState; error: string | null; warnings: string[];
+    /** Textkanäle für die Auswahl; null = Bot nicht verbunden. */
+    channels: Channel[] | null;
+    /** Wohin jede Info-Karte gerade geht (fest oder automatisch erkannt); null = keine Karte. */
+    cardChannels: Record<CardKey, string | null>;
+  };
   /** Nach Änderungen an den Einstellungen: Brücke neu aufbauen. */
   restart(): Promise<void>;
   /** Einmal pro Takt: Server-Zustand prüfen, Log neu abonnieren, Status schicken. */
@@ -171,7 +177,7 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
       icon,
     });
     const s = deps.config.get();
-    await bridge.setCards(infoCards(s, { online: isOnline, version: values.version || undefined, serverType: typeName(values.serverType), address: s.address || undefined }));
+    await bridge.setCards(infoCards(s, { online: isOnline, version: values.version || undefined, serverType: typeName(values.serverType), address: s.address || undefined }, bridge.channels()));
   }
 
   // ---- Slash-Befehle: nur lesen, nie einen Discord-Text in einen Minecraft-Befehl stecken. ----
@@ -309,7 +315,17 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
   }
 
   return {
-    state: () => ({ state, error, warnings: state === 'connected' && bridge ? bridge.notes() : [] }),
+    state: () => {
+      const live = state === 'connected' && bridge ? bridge : null;
+      const s = deps.config.get();
+      const channels = live ? live.channels() : null;
+      return {
+        state, error,
+        warnings: live ? live.notes() : [],
+        channels,
+        cardChannels: resolveCardChannels(s.cards, channels, [s.statusChannelId, s.chatChannelId]),
+      };
+    },
     restart: () => serial(bringUp),
     tick: () => serial(async () => {
       if (state === 'error') return Date.now() - failedAt >= RETRY_MS ? bringUp() : undefined;
