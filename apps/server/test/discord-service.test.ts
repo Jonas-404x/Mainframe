@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AppEngine } from '../src/apps/engine.ts';
 import { buildApp } from '../src/app.ts';
 import { openDb, type Db } from '../src/db.ts';
-import type { DiscordBridge, DiscordConfig, DiscordStatus } from '../src/discord/bridge.ts';
+import type { DiscordBridge, DiscordConfig, DiscordHooks, DiscordStatus } from '../src/discord/bridge.ts';
+import type { InfoCard } from '../src/discord/commands.ts';
 import { registerDiscord } from '../src/discord/routes.ts';
 import { createDiscordService } from '../src/discord/service.ts';
 import { createDiscordConfig } from '../src/discord/settings.ts';
@@ -20,8 +21,11 @@ function fakeBridge(opts: { failStart?: boolean } = {}) {
   let onChat: ((m: { author: string; text: string }) => void) | null = null;
   let config: DiscordConfig | null = null;
   const statuses: DiscordStatus[] = [];
-  const create = (cfg: DiscordConfig, hooks: { onChatFromDiscord: (m: { author: string; text: string }) => void }): DiscordBridge => {
+  const cards: InfoCard[][] = [];
+  let hooksRef: DiscordHooks | null = null;
+  const create = (cfg: DiscordConfig, hooks: DiscordHooks): DiscordBridge => {
     config = cfg;
+    hooksRef = hooks;
     onChat = hooks.onChatFromDiscord;
     return {
       start: async () => { if (opts.failStart) throw new Error('Discord bridge start failed. Check configuration, intents and permissions.'); },
@@ -29,9 +33,11 @@ function fakeBridge(opts: { failStart?: boolean } = {}) {
       setStatus: async (s) => { statuses.push(s); },
       postChat: async (m) => { sent.push({ kind: 'chat', data: m }); },
       postEvent: async (e) => { sent.push({ kind: 'event', data: e }); },
+      setCards: async (c) => { cards.push(c); },
+      notes: () => ['Hinweis'],
     };
   };
-  return { create, sent, statuses, chat: (m: { author: string; text: string }) => onChat?.(m), config: () => config };
+  return { create, sent, statuses, cards, hooks: () => hooksRef!, chat: (m: { author: string; text: string }) => onChat?.(m), config: () => config };
 }
 
 function fakeEngine(state: { running: boolean }) {
@@ -222,7 +228,7 @@ describe('Discord-Dienst: robust', () => {
     let made = 0;
     const create = (() => {
       made++;
-      return { start: async () => { starts++; if (starts === 1) throw new Error('x'); }, stop: async () => {}, setStatus: async () => {}, postChat: async () => {}, postEvent: async () => {} };
+      return { start: async () => { starts++; if (starts === 1) throw new Error('x'); }, stop: async () => {}, setStatus: async () => {}, postChat: async () => {}, postEvent: async () => {}, setCards: async () => {}, notes: () => [] };
     }) as unknown as Parameters<typeof createDiscordService>[0]['createBridge'];
     const svc = createDiscordService({ engine: fakeEngine({ running: true }).engine, config: ready(), createBridge: create });
     await svc.restart();
@@ -276,5 +282,77 @@ describe('Discord-Routen', () => {
     expect((await app.inject({ method: 'PUT', url: '/api/discord', headers: { cookie }, payload: { foo: 1 } })).statusCode).toBe(400);
     expect((await app.inject({ method: 'PUT', url: '/api/discord/token', headers: { cookie }, payload: { token: 'kurz' } })).statusCode).toBe(400);
     await app.close();
+  });
+
+  describe('Slash-Befehle', () => {
+    const ALEX = 'a69f5d23-4bd0-4db8-a416-d50d6f82baa2';
+    const setup = async (extra: Record<string, unknown> = {}) => {
+      fs.writeFileSync(path.join(dir, 'mc', 'usercache.json'), JSON.stringify([{ name: 'Steve', uuid: STEVE }, { name: 'Alex', uuid: ALEX }]));
+      fs.mkdirSync(path.join(dir, 'mc', 'world', 'stats'), { recursive: true });
+      const stat = (ticks: number, deaths: number) => JSON.stringify({ stats: { 'minecraft:custom': { 'minecraft:play_time': ticks, 'minecraft:deaths': deaths } } });
+      fs.writeFileSync(path.join(dir, 'mc', 'world', 'stats', `${STEVE}.json`), stat(20 * 3725, 3));
+      fs.writeFileSync(path.join(dir, 'mc', 'world', 'stats', `${ALEX}.json`), stat(20 * 60, 9));
+      const config = createDiscordConfig(db);
+      config.update({ enabled: true, ...IDS, ...extra });
+      config.setToken(TOKEN);
+      const e = fakeEngine({ running: true });
+      const b = fakeBridge();
+      const svc = createDiscordService({ engine: e.engine, config, createBridge: b.create });
+      await svc.restart();
+      const ask = (name: string, options: Record<string, string> = {}) => b.hooks().onCommand!({ name, options });
+      return { b, e, svc, ask };
+    };
+
+    it('zeigt Spielzeit und Statistik, auch bei anderer Groß-/Kleinschreibung', async () => {
+      const { ask } = await setup();
+      const pt = await ask('spielzeit', { spieler: 'steve' });
+      expect(pt.title).toContain('1 h 2 min');
+      expect(pt.author?.name).toBe('Steve');
+      expect(pt.author?.icon_url).toBe(`https://mc-heads.net/avatar/${STEVE.replace(/-/g, '')}/64`);
+      const st = await ask('stats', { spieler: 'Steve' });
+      expect(st.fields?.find((f) => f.name.includes('Tode'))?.value).toBe('3');
+      expect(st.description).toContain('online');
+    });
+
+    it('sagt freundlich Bescheid bei unbekannten oder kaputten Namen', async () => {
+      const { ask, e } = await setup();
+      expect((await ask('stats', { spieler: 'Niemand' })).description).toContain('war noch nie');
+      expect((await ask('stats', { spieler: '../x' })).description).toContain('kein Minecraft-Name');
+      expect((await ask('stats', {})).description).toContain('kein Minecraft-Name');
+      expect(e.execs.every((c) => c === 'list uuids')).toBe(true);
+    });
+
+    it('macht Bestenlisten und zeigt, wer online ist', async () => {
+      const { ask } = await setup();
+      const top = await ask('top', { was: 'tode' });
+      expect(top.description?.split('\n')[0]).toContain('Alex');
+      expect((await ask('top', { was: 'quatsch' })).title).toContain('Spielzeit');
+      const on = await ask('online');
+      expect(on.title).toContain('1 / 20');
+      expect(on.description).toContain('Steve');
+    });
+
+    it('zeigt die Adresse und schickt Info-Karten nur für eingetragene Kanäle', async () => {
+      const { ask, b, svc } = await setup({ address: 'mc.example.org:25565', commandsChannelId: '444444444444444444' });
+      expect((await ask('adresse')).description).toContain('mc.example.org:25565');
+      expect((await ask('version')).description).toContain('26.3');
+      expect((await ask('hilfe')).description).toContain('/stats');
+      const keys = b.cards.at(-1)!.map((c) => c.key);
+      expect(keys).toEqual(['chat', 'befehle']);
+      expect(b.cards.at(-1)![1]!.channelId).toBe('444444444444444444');
+      expect(svc.state().warnings).toEqual(['Hinweis']);
+    });
+
+    it('schlägt bekannte Namen beim Tippen vor', async () => {
+      const { b } = await setup();
+      expect(await b.hooks().onAutocomplete!('a')).toEqual(['Alex']);
+    });
+
+    it('lehnt eine Adresse mit Leerzeichen oder Link ab', () => {
+      const config = createDiscordConfig(db);
+      expect(() => config.update({ address: 'https://evil.example' })).toThrow();
+      expect(() => config.update({ address: 'a b' })).toThrow();
+      expect(config.update({ address: ' mc.example.org ' }).address).toBe('mc.example.org');
+    });
   });
 });

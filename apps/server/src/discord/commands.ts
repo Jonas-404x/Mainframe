@@ -1,0 +1,232 @@
+/** Slash-Befehle und Info-Karten: was es gibt und wie die Antworten aussehen. Kein Discord-Code, nur Daten. */
+import type { MinecraftPlayerStats } from '@mainframe/shared';
+import { COLOR_OFFLINE, COLOR_ONLINE, headUrl } from './embeds.ts';
+
+export interface Embed {
+  color?: number;
+  title?: string;
+  description?: string;
+  author?: { name: string; icon_url?: string };
+  fields?: { name: string; value: string; inline?: boolean }[];
+  thumbnail?: { url: string };
+  footer?: { text: string; icon_url?: string };
+}
+
+export interface CommandCall {
+  name: string;
+  /** Nur Text-Optionen; schon auf Länge gekürzt. */
+  options: Record<string, string | undefined>;
+}
+
+export const COLOR_ERROR = 0xf06a6a;
+const NL = '\n';
+
+const STRING = 3;
+const playerOption = (required: boolean) => ({
+  type: STRING, name: 'spieler', description: 'Minecraft-Name', required, autocomplete: true, max_length: 16,
+});
+
+export const TOP_CATEGORIES = [
+  { value: 'spielzeit', label: 'Spielzeit' },
+  { value: 'tode', label: 'Tode' },
+  { value: 'kills', label: 'Mob-Kills' },
+  { value: 'abgebaut', label: 'Abgebaute Blöcke' },
+  { value: 'distanz', label: 'Strecke' },
+  { value: 'spruenge', label: 'Sprünge' },
+] as const;
+export type TopCategory = (typeof TOP_CATEGORIES)[number]['value'];
+
+/** Was die Befehle in Discord heißen. Wird pro Server angemeldet (sofort sichtbar). */
+export const COMMAND_DEFS = [
+  { name: 'status', description: 'Läuft der Server gerade?' },
+  { name: 'online', description: 'Wer gerade spielt' },
+  { name: 'spielzeit', description: 'Wie lange jemand schon gespielt hat', options: [playerOption(true)] },
+  { name: 'stats', description: 'Statistik eines Spielers', options: [playerOption(true)] },
+  {
+    name: 'top', description: 'Bestenliste',
+    options: [{ type: STRING, name: 'was', description: 'Wonach sortiert wird', required: false, choices: TOP_CATEGORIES.map((c) => ({ name: c.label, value: c.value })) }],
+  },
+  { name: 'adresse', description: 'So kommst du auf den Server' },
+  { name: 'version', description: 'Welche Minecraft-Version der Server hat' },
+  { name: 'hilfe', description: 'Alle Befehle auf einen Blick' },
+];
+
+/** Kurzbeschreibung je Befehl für /hilfe und die Befehle-Karte. */
+const HELP: [string, string][] = [
+  ['/status', 'Läuft der Server, wie viele sind drauf?'],
+  ['/online', 'Wer gerade spielt'],
+  ['/spielzeit Name', 'Wie lange jemand schon gespielt hat'],
+  ['/stats Name', 'Spielzeit, Tode, Kills, Strecke und mehr'],
+  ['/top', 'Bestenliste: Spielzeit, Tode, Kills, Blöcke, Strecke, Sprünge'],
+  ['/adresse', 'Adresse und Version zum Beitreten'],
+  ['/version', 'Minecraft-Version des Servers'],
+  ['/hilfe', 'Diese Liste'],
+];
+
+const cut = (text: string, limit: number) => (text.length <= limit ? text : text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, '') + '…');
+const de = (n: number) => n.toLocaleString('de-DE');
+
+/** 3725 → „1 h 2 min“, 200000 → „2 T 7 h“. */
+export function formatDuration(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d > 0) return h > 0 ? `${d} T ${h} h` : `${d} T`;
+  if (h > 0) return m > 0 ? `${h} h ${m} min` : `${h} h`;
+  return `${m} min`;
+}
+
+export const errorEmbed = (text: string): Embed => ({ color: COLOR_ERROR, description: `⚠️ ${cut(text, 400)}` });
+
+export function helpEmbed(): Embed {
+  return {
+    color: COLOR_ONLINE,
+    title: '🤖 Befehle',
+    description: HELP.map(([cmd, what]) => `\`${cmd}\` · ${what}`).join(NL),
+    footer: { text: 'Tippe / in einem Kanal und wähl den Befehl aus.' },
+  };
+}
+
+export interface ServerFacts {
+  online: boolean;
+  version?: string;
+  serverType?: string;
+  address?: string;
+}
+
+const versionText = (f: ServerFacts) => (f.version ? `${f.version} (Java Edition${f.serverType ? ` · ${f.serverType}` : ''})` : 'unbekannt');
+
+export function addressEmbed(f: ServerFacts): Embed {
+  const steps = [
+    '1. Minecraft (Java Edition) starten',
+    '2. **Multiplayer** › **Server hinzufügen**',
+    '3. Adresse einfügen und beitreten',
+  ].join(NL);
+  return {
+    color: COLOR_ONLINE,
+    title: '🌐 So kommst du auf den Server',
+    description: f.address ? `\`\`\`${NL}${f.address}${NL}\`\`\`${NL}${steps}` : 'Die Adresse kommt bald. Frag solange den Besitzer.',
+    fields: [
+      { name: '🏷️ Version', value: cut(versionText(f), 100), inline: true },
+      { name: '📡 Gerade', value: f.online ? '🟢 online' : '⚫ offline', inline: true },
+    ],
+  };
+}
+
+export function versionEmbed(f: ServerFacts): Embed {
+  return { color: COLOR_ONLINE, title: '🏷️ Version', description: cut(versionText(f), 200) };
+}
+
+export function onlineEmbed(online: boolean, names: string[], max: number): Embed {
+  if (!online) return { color: COLOR_OFFLINE, title: '⚫ Server ist offline', description: 'Gerade spielt niemand.' };
+  return {
+    color: COLOR_ONLINE,
+    title: `🎮 ${names.length} / ${max} online`,
+    description: names.length ? cut(names.map((n) => `• ${n}`).join(NL), 3000) : 'Gerade spielt niemand.',
+  };
+}
+
+export interface PlayerView {
+  name: string;
+  uuid: string;
+  online: boolean;
+  lastSeen: string | null;
+  stats: MinecraftPlayerStats;
+}
+
+const seen = (p: PlayerView) => {
+  if (p.online) return '🟢 gerade online';
+  const at = p.lastSeen ? Date.parse(p.lastSeen) : NaN;
+  return Number.isFinite(at) ? `zuletzt da <t:${Math.floor(at / 1000)}:R>` : 'gerade offline';
+};
+
+export function playtimeEmbed(p: PlayerView): Embed {
+  return {
+    color: COLOR_ONLINE,
+    author: { name: p.name, icon_url: headUrl(p.name, p.uuid) },
+    title: `⏱️ ${formatDuration(p.stats.playTimeSeconds)} gespielt`,
+    description: seen(p),
+  };
+}
+
+export function statsEmbed(p: PlayerView): Embed {
+  const s = p.stats;
+  return {
+    color: COLOR_ONLINE,
+    author: { name: `Statistik · ${p.name}`, icon_url: headUrl(p.name, p.uuid) },
+    description: seen(p),
+    thumbnail: { url: `https://mc-heads.net/body/${p.uuid.replace(/-/g, '')}/120` },
+    fields: [
+      { name: '⏱️ Spielzeit', value: formatDuration(s.playTimeSeconds), inline: true },
+      { name: '💀 Tode', value: de(s.deaths), inline: true },
+      { name: '⚔️ Mob-Kills', value: de(s.mobKills), inline: true },
+      { name: '🗡️ Spieler-Kills', value: de(s.playerKills), inline: true },
+      { name: '⛏️ Abgebaut', value: de(s.blocksMined), inline: true },
+      { name: '🧭 Strecke', value: `${de(s.distanceKm)} km`, inline: true },
+      { name: '🦘 Sprünge', value: de(s.jumps), inline: true },
+    ],
+  };
+}
+
+const TOP_VALUE: Record<TopCategory, (s: MinecraftPlayerStats) => number> = {
+  spielzeit: (s) => s.playTimeSeconds,
+  tode: (s) => s.deaths,
+  kills: (s) => s.mobKills,
+  abgebaut: (s) => s.blocksMined,
+  distanz: (s) => s.distanceKm,
+  spruenge: (s) => s.jumps,
+};
+const TOP_FORMAT: Record<TopCategory, (n: number) => string> = {
+  spielzeit: formatDuration, tode: de, kills: de, abgebaut: de, distanz: (n) => `${de(n)} km`, spruenge: de,
+};
+const MEDAL = ['🥇', '🥈', '🥉'];
+
+export const isTopCategory = (v: unknown): v is TopCategory => TOP_CATEGORIES.some((c) => c.value === v);
+
+export function topEmbed(category: TopCategory, players: { name: string; stats: MinecraftPlayerStats }[]): Embed {
+  const label = TOP_CATEGORIES.find((c) => c.value === category)!.label;
+  const value = TOP_VALUE[category];
+  const ranked = players.filter((p) => value(p.stats) > 0).sort((a, b) => value(b.stats) - value(a.stats) || a.name.localeCompare(b.name)).slice(0, 10);
+  return {
+    color: COLOR_ONLINE,
+    title: `🏆 Bestenliste · ${label}`,
+    description: ranked.length
+      ? ranked.map((p, i) => `${MEDAL[i] ?? `\`${String(i + 1).padStart(2, ' ')}.\``} **${p.name}** · ${TOP_FORMAT[category](value(p.stats))}`).join(NL)
+      : 'Noch keine Werte.',
+  };
+}
+
+/** Info-Karten: je Kanal eine angeheftete Nachricht, die erklärt, wofür er da ist. */
+export interface InfoCard {
+  /** Fester Schlüssel; steht in der Fußzeile, daran erkennt die Brücke ihre Karte wieder. */
+  key: 'chat' | 'befehle' | 'adresse';
+  channelId: string;
+  embed: Embed;
+}
+
+export const INFO_FOOTER = 'Mainframe · Info';
+export const infoFooter = (key: InfoCard['key']) => `${INFO_FOOTER} · ${key}`;
+
+export function chatCard(): Embed {
+  return {
+    color: COLOR_ONLINE,
+    title: '💬 Minecraft-Chat',
+    description: [
+      'Hier landet der Chat vom Server, mit Kopf und Name der Spieler.',
+      'Was du hier schreibst, sehen alle im Spiel mit **[Discord]** davor.',
+      'Beitritte, Tode und Fortschritte stehen auch hier.',
+    ].join(NL),
+  };
+}
+
+export function infoCards(s: { chatChannelId: string; commandsChannelId: string; addressChannelId: string }, facts: ServerFacts): InfoCard[] {
+  const cards: InfoCard[] = [{ key: 'chat', channelId: s.chatChannelId, embed: chatCard() }];
+  if (s.commandsChannelId) cards.push({ key: 'befehle', channelId: s.commandsChannelId, embed: helpEmbed() });
+  if (s.addressChannelId) {
+    // Ohne „Gerade online“: die Karte soll sich nicht bei jedem Start und Stopp ändern.
+    const e = addressEmbed(facts);
+    cards.push({ key: 'adresse', channelId: s.addressChannelId, embed: { ...e, fields: e.fields?.filter((f) => !f.name.includes('Gerade')) } });
+  }
+  return cards.map((c) => ({ ...c, embed: { ...c.embed, footer: { text: infoFooter(c.key) } } }));
+}

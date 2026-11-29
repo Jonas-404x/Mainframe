@@ -1,7 +1,8 @@
 import { Client, ChannelType, Events, GatewayIntentBits } from 'discord.js';
-import type { Message, TextChannel, Webhook } from 'discord.js';
+import type { Guild, Interaction, Message, TextChannel, Webhook } from 'discord.js';
 import { createHash } from 'node:crypto';
 import { eventEmbed, headUrl, ICON_NAME, statusEmbed, type StatusView } from './embeds.ts';
+import { COMMAND_DEFS, errorEmbed, INFO_FOOTER, infoFooter, type CommandCall, type Embed, type InfoCard } from './commands.ts';
 
 export interface DiscordConfig {
   token: string; guildId: string; statusChannelId: string; chatChannelId: string;
@@ -17,7 +18,24 @@ export interface DiscordBridge {
   postChat(m: { player: string; uuid?: string; text: string }): Promise<void>;
   postEvent(e: { kind: 'join' | 'leave' | 'death' | 'advancement' | 'start' | 'stop';
     player?: string; uuid?: string; text: string }): Promise<void>;
+  /** Info-Karten je Kanal. Bearbeitet nur, wenn sich etwas geändert hat. */
+  setCards(cards: InfoCard[]): Promise<void>;
+  /** Hinweise für die Einstellungsseite, z. B. fehlende Rechte. Nie Token oder Interna. */
+  notes(): string[];
 }
+
+export interface DiscordHooks {
+  onChatFromDiscord: (m: { author: string; text: string }) => void;
+  /** Antwort auf einen Slash-Befehl (außer /status, den kennt die Brücke selbst). */
+  onCommand?: (c: CommandCall) => Promise<Embed>;
+  /** Spielernamen für die Vorschläge beim Tippen. */
+  onAutocomplete?: (query: string) => Promise<string[]>;
+  log?: (line: string) => void;
+}
+
+const CARD_LABEL: Record<InfoCard['key'], string> = { chat: 'Minecraft-Chat', befehle: 'Befehle', adresse: 'Serveradresse' };
+const CARD_RETRY = 10 * 60 * 1000;
+const isInfo = (m: Message) => !!m.embeds?.[0]?.footer?.text?.startsWith(INFO_FOOTER);
 
 const interval = 10_000;
 const mentions = () => ({ parse: [] as never[] });
@@ -29,14 +47,21 @@ const line = (text: string) => text.replace(/[\r\n\u2028\u2029]+/g, ' ');
 
 export function createDiscordBridge(
   config: DiscordConfig,
-  hooks: { onChatFromDiscord: (m: { author: string; text: string }) => void;
-    log?: (line: string) => void },
+  hooks: DiscordHooks,
 ): DiscordBridge {
   const settings = { ...config };
   let client: Client | undefined;
   let chat: TextChannel | undefined;
   let webhook: Webhook | undefined;
   let message: Message | undefined;
+  let guild: Guild | undefined;
+  let commandNote: string | null = null;
+  let cards: InfoCard[] = [];
+  let sentCards = '';
+  let cardsFailedAt = -Infinity;
+  let cardsFailedKey = '';
+  let cardNotes: string[] = [];
+  const cardMsgs = new Map<InfoCard['key'], Message>();
   let active = false;
   let latest: DiscordStatus = { online: false, players: 0, max: 0, names: [] };
   let dirty = true;
@@ -106,6 +131,85 @@ export function createDiscordBridge(
       });
     } catch { log('Discord chat callback failed.'); }
   };
+  // Slash-Befehle: zuerst „denkt nach …“ (Discord gibt nur 3 Sekunden), dann die Antwort. Jeder Fehler endet in einer Antwort.
+  const interact = (i: Interaction) => {
+    if (!active || !i.inGuild() || i.guildId !== settings.guildId) return;
+    if (i.isAutocomplete()) {
+      void (async () => {
+        let names: string[] = [];
+        try { names = (await hooks.onAutocomplete?.(String(i.options.getFocused() ?? '').slice(0, 16))) ?? []; } catch { /* keine Vorschläge */ }
+        await i.respond(names.slice(0, 25).map((n) => ({ name: n, value: n }))).catch(() => {});
+      })();
+      return;
+    }
+    if (!i.isChatInputCommand()) return;
+    void (async () => {
+      try { await i.deferReply(); } catch { return; }
+      let embed: Embed;
+      try {
+        if (i.commandName === 'status') {
+          embed = statusEmbed({ ...latest, names: latest.names.map(line), hasIcon: false }, avatar());
+        } else {
+          const options: Record<string, string | undefined> = {};
+          for (const o of i.options.data) if (typeof o.value === 'string') options[o.name] = shorten(line(o.value), 100);
+          embed = (await hooks.onCommand?.({ name: i.commandName, options })) ?? errorEmbed('Diesen Befehl kenne ich nicht.');
+        }
+      } catch {
+        embed = errorEmbed('Das ging gerade nicht. Versuch es gleich nochmal.');
+      }
+      await i.editReply({ embeds: [embed], allowedMentions: mentions() }).catch(() => log('Discord command reply failed.'));
+    })();
+  };
+  async function syncCard(c: InfoCard) {
+    if (!guild || !client?.user) throw new Error('no guild');
+    const ch = await guild.channels.fetch(c.channelId);
+    if (ch?.type !== ChannelType.GuildText || ch.guildId !== settings.guildId) throw new Error('not a text channel');
+    const body = { embeds: [c.embed], allowedMentions: mentions() };
+    const footer = infoFooter(c.key);
+    let msg = cardMsgs.get(c.key);
+    if (msg && msg.channelId !== c.channelId) msg = undefined;
+    if (!msg) {
+      const pins = await ch.messages.fetchPins({ limit: 50 });
+      msg = pins.items.find((p) => p.message.author.id === client?.user?.id && p.message.embeds?.[0]?.footer?.text === footer)?.message;
+    }
+    if (msg) {
+      try {
+        cardMsgs.set(c.key, await msg.edit(body));
+        return;
+      } catch (err) {
+        // Nur wenn die Karte gelöscht wurde, neu schicken; sonst nicht doppelt posten.
+        if ((err as { code?: number }).code !== 10008) throw err;
+        cardMsgs.delete(c.key);
+      }
+    }
+    const sent = await ch.send(body);
+    try {
+      await sent.pin();
+    } catch (err) {
+      // Ohne Anheften fände die Brücke die Karte beim nächsten Start nicht wieder und würde sie doppelt posten.
+      await sent.delete().catch(() => {});
+      throw err;
+    }
+    cardMsgs.set(c.key, sent);
+  }
+  async function syncCards() {
+    if (!active) return;
+    const key = JSON.stringify(cards);
+    if (key === sentCards) return;
+    if (key === cardsFailedKey && Date.now() - cardsFailedAt < CARD_RETRY) return;
+    const failedCards: InfoCard['key'][] = [];
+    for (const c of cards) {
+      try { await syncCard(c); } catch { failedCards.push(c.key); }
+    }
+    cardNotes = failedCards.map((k) => `Info-Karte „${CARD_LABEL[k]}“ ging nicht. Der Bot braucht in dem Kanal: ansehen, Verlauf lesen, senden, Links einbetten, Nachrichten anheften.`);
+    if (failedCards.length) {
+      cardsFailedKey = key;
+      cardsFailedAt = Date.now();
+      log('Discord info card failed.');
+    } else {
+      sentCards = key;
+    }
+  }
   async function cleanup() {
     active = false;
     if (timer) clearTimeout(timer);
@@ -116,6 +220,7 @@ export function createDiscordBridge(
     webhook = undefined;
     if (previous) {
       previous.off(Events.MessageCreate, receive);
+      previous.off(Events.InteractionCreate, interact);
       try { await previous.destroy(); } finally { previous.removeAllListeners(); }
     }
   }
@@ -138,7 +243,7 @@ export function createDiscordBridge(
         });
         await Promise.all([ready, next.login(settings.token)]);
         clearTimeout(readyTimer);
-        const guild = await next.guilds.fetch(settings.guildId);
+        guild = await next.guilds.fetch(settings.guildId);
         const [statusChannel, chatChannel] = await Promise.all([
           guild.channels.fetch(settings.statusChannelId), guild.channels.fetch(settings.chatChannelId),
         ]);
@@ -163,7 +268,7 @@ export function createDiscordBridge(
           let before: string | undefined;
           do {
             const pins = await statusChannel.messages.fetchPins({ limit: 50, ...(before ? { before } : {}) });
-            message = pins.items.find(p => p.message.author.id === next.user?.id && !p.message.webhookId)?.message;
+            message = pins.items.find(p => p.message.author.id === next.user?.id && !p.message.webhookId && !isInfo(p.message))?.message;
             if (message || !pins.hasMore || !pins.items.length) break;
             before = pins.items[pins.items.length - 1]!.pinnedAt.toISOString();
           } while (!message);
@@ -180,7 +285,19 @@ export function createDiscordBridge(
         // Nach dem Start einmal sicher bearbeiten (Aussehen kann sich mit einer neuen Version geändert haben).
         sentKey = '';
         next.on(Events.MessageCreate, receive);
+        next.on(Events.InteractionCreate, interact);
+        // Befehle pro Server anmelden: sofort sichtbar. Geht es nicht (Bot ohne „applications.commands“), läuft der Rest trotzdem.
+        try {
+          await guild.commands.set(COMMAND_DEFS);
+          commandNote = null;
+        } catch {
+          commandNote = 'Die Befehle sind nicht angemeldet. Lad den Bot mit den Scopes „bot“ und „applications.commands“ neu ein.';
+          log('Discord commands could not be registered.');
+        }
+        sentCards = '';
+        cardsFailedKey = '';
         await flush();
+        await syncCards();
         log('Discord bridge started.');
       } catch {
         await cleanup();
@@ -212,6 +329,11 @@ export function createDiscordBridge(
         } catch { throw new Error('Discord chat send failed.'); }
       });
     },
+    setCards: c => {
+      const snapshot = c.map((x) => ({ ...x, embed: structuredClone(x.embed) }));
+      return queue(async () => { cards = snapshot; await syncCards(); });
+    },
+    notes: () => (active ? [...(commandNote ? [commandNote] : []), ...cardNotes] : []),
     postEvent: e => {
       const snapshot = { ...e };
       return queue(async () => {

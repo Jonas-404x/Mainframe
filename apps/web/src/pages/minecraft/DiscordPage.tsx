@@ -4,7 +4,9 @@ import { api, errorText } from '../../api/client.ts';
 import { Disclosure } from '../../components/Disclosure.tsx';
 import { Group, Row, Switch } from '../settings/Row.tsx';
 
-type Ids = Pick<DiscordInfo, 'guildId' | 'statusChannelId' | 'chatChannelId' | 'serverName'>;
+type Ids = Pick<DiscordInfo, 'guildId' | 'statusChannelId' | 'chatChannelId' | 'commandsChannelId' | 'addressChannelId' | 'serverName' | 'address'>;
+type IdKey = Exclude<keyof Ids, 'serverName' | 'address'>;
+const EMPTY: Ids = { guildId: '', statusChannelId: '', chatChannelId: '', commandsChannelId: '', addressChannelId: '', serverName: '', address: '' };
 
 const EVENT_SWITCHES: { key: keyof DiscordEvents; label: string; hint: string }[] = [
   { key: 'chat', label: 'Chat aus Minecraft', hint: 'Was im Spiel geschrieben wird, mit Name und Kopf.' },
@@ -16,11 +18,16 @@ const EVENT_SWITCHES: { key: keyof DiscordEvents; label: string; hint: string }[
   { key: 'startStop', label: 'Start und Stopp', hint: 'Wenn der Server hoch- oder runterfährt.' },
 ];
 
-const ID_FIELDS: { key: Exclude<keyof Ids, 'serverName'>; label: string; hint: string }[] = [
+const ID_FIELDS: { key: IdKey; label: string; hint: string }[] = [
   { key: 'guildId', label: 'Server-ID', hint: 'Rechtsklick auf dein Server-Symbol › Server-ID kopieren.' },
   { key: 'statusChannelId', label: 'Status-Kanal', hint: 'Kanal für die Statusnachricht, z. B. 📡mc-status.' },
-  { key: 'chatChannelId', label: 'Chat-Kanal', hint: 'Kanal für Chat und Ereignisse, z. B. 💬minecraft-chat.' },
+  { key: 'chatChannelId', label: 'Chat-Kanal', hint: 'Kanal für Chat und Ereignisse, z. B. 💬minecraft-chat. Bekommt eine Info-Karte.' },
+  { key: 'commandsChannelId', label: 'Befehle-Kanal', hint: 'Optional, z. B. 🤖befehle. Bekommt eine Karte mit allen Befehlen.' },
+  { key: 'addressChannelId', label: 'Adress-Kanal', hint: 'Optional, z. B. 🌐serveradresse. Bekommt eine Karte mit Adresse und Version.' },
 ];
+
+// Wie auf dem Server: Hostname oder IP, optional mit Port.
+const ADDRESS_RE = /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(?::\d{1,5})?)?$/;
 
 const STATE_TEXT: Record<DiscordInfo['state'], string> = {
   off: 'Aus',
@@ -34,14 +41,14 @@ const ID_RE = /^(\d{17,20})?$/;
 
 export function DiscordPage() {
   const [info, setInfo] = useState<DiscordInfo | null>(null);
-  const [ids, setIds] = useState<Ids>({ guildId: '', statusChannelId: '', chatChannelId: '', serverName: '' });
+  const [ids, setIds] = useState<Ids>(EMPTY);
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
 
   const apply = (r: DiscordInfo) => {
     setInfo(r);
-    setIds({ guildId: r.guildId, statusChannelId: r.statusChannelId, chatChannelId: r.chatChannelId, serverName: r.serverName });
+    setIds(Object.fromEntries(Object.keys(EMPTY).map((k) => [k, r[k as keyof Ids] ?? ''])) as Ids);
   };
 
   useEffect(() => {
@@ -72,8 +79,9 @@ export function DiscordPage() {
     }
   }
 
-  const dirty = info !== null && (ID_FIELDS.some((f) => ids[f.key].trim() !== info[f.key]) || ids.serverName.trim() !== info.serverName);
-  const invalid = ID_FIELDS.some((f) => !ID_RE.test(ids[f.key].trim()));
+  const dirty = info !== null && (Object.keys(EMPTY) as (keyof Ids)[]).some((k) => ids[k].trim() !== (info[k] ?? ''));
+  const badAddress = !ADDRESS_RE.test(ids.address.trim());
+  const invalid = ID_FIELDS.some((f) => !ID_RE.test(ids[f.key].trim())) || badAddress;
   const tone = info?.state === 'connected' ? 'ok' : info?.state === 'error' ? 'bad' : 'idle';
 
   return (
@@ -93,6 +101,11 @@ export function DiscordPage() {
             onChange={(v) => !busy && info && void call('/api/discord', { method: 'PUT', body: JSON.stringify({ enabled: v }) }, v ? 'Eingeschaltet.' : 'Ausgeschaltet.', true)}
           />
         </Row>
+        {info?.warnings.map((w) => (
+          <Row key={w} label="Hinweis" hint={w}>
+            <span className="mc-discord-state" data-tone="idle"><span className="mc-discord-dot" aria-hidden="true" />Prüfen</span>
+          </Row>
+        ))}
       </Group>
 
       <Group title="Bot">
@@ -130,9 +143,23 @@ export function DiscordPage() {
         ))}
       </Group>
 
-      <Group title="Statuskarte" footer="Die Beschreibung (MOTD) mit Farben und das Server-Icon kommen von der Seite Aussehen.">
+      <Group title="Für Spieler" footer="Die Beschreibung (MOTD) mit Farben und das Server-Icon kommen von der Seite Aussehen.">
         <Row label="Servername" hint="Steht oben in der Statuskarte. Leer = „Minecraft-Server“." id="dc-name">
           <input id="dc-name" className="input" maxLength={64} placeholder="Minecraft-Server" value={ids.serverName} onChange={(e) => setIds((s) => ({ ...s, serverName: e.target.value }))} disabled={!info || busy} />
+        </Row>
+        <Row label="Serveradresse" hint="Für /adresse und die Adress-Karte, z. B. von playit.gg. Leer = „kommt bald“." id="dc-address">
+          <input
+            id="dc-address"
+            className="input mono"
+            maxLength={100}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="mc.beispiel.de"
+            value={ids.address}
+            onChange={(e) => setIds((s) => ({ ...s, address: e.target.value }))}
+            disabled={!info || busy}
+            aria-invalid={badAddress || undefined}
+          />
         </Row>
       </Group>
 
@@ -157,7 +184,7 @@ export function DiscordPage() {
         {msg ? (
           <span className={msg.ok ? 'small success' : 'error'} role={msg.ok ? 'status' : 'alert'}>{msg.text}</span>
         ) : (
-          <span className="hint">{invalid ? 'Eine ID hat 17 bis 20 Ziffern.' : dirty ? 'Nicht gespeichert.' : ' '}</span>
+          <span className="hint">{badAddress ? 'Adresse wie „mc.beispiel.de“ oder „mc.beispiel.de:25565“.' : invalid ? 'Eine ID hat 17 bis 20 Ziffern.' : dirty ? 'Nicht gespeichert.' : ' '}</span>
         )}
         <div className="toolbar">
           {dirty && <button type="button" className="button" onClick={() => info && apply(info)} disabled={busy}>Verwerfen</button>}
@@ -165,7 +192,7 @@ export function DiscordPage() {
             type="button"
             className="button button-primary"
             disabled={!dirty || invalid || busy}
-            onClick={() => void call('/api/discord', { method: 'PUT', body: JSON.stringify({ ...Object.fromEntries(ID_FIELDS.map((f) => [f.key, ids[f.key].trim()])), serverName: ids.serverName.trim() }) }, 'Gespeichert.')}
+            onClick={() => void call('/api/discord', { method: 'PUT', body: JSON.stringify(Object.fromEntries(Object.entries(ids).map(([k, v]) => [k, v.trim()]))) }, 'Gespeichert.')}
           >
             Speichern
           </button>
@@ -176,9 +203,9 @@ export function DiscordPage() {
         <ol className="mc-steps">
           <li>Auf discord.com/developers/applications eine Anwendung anlegen und unter „Bot“ einen Bot erstellen.</li>
           <li>Dort „Message Content Intent“ einschalten, sonst kommen Discord-Nachrichten nicht im Spiel an.</li>
-          <li>Unter „OAuth2“ den Bot mit dem Scope „bot“ auf deinen Server einladen.</li>
-          <li>Im Status-Kanal braucht er: Kanal ansehen, Nachrichtenverlauf lesen, Nachrichten senden, Links einbetten, Dateien anhängen (für das Server-Icon), Nachrichten anheften. Im Chat-Kanal: Kanal ansehen, Nachrichtenverlauf lesen, Nachrichten senden, Links einbetten, Webhooks verwalten.</li>
-          <li>Token und die drei IDs hier eintragen und die Brücke einschalten.</li>
+          <li>Unter „OAuth2“ den Bot mit den Scopes „bot“ und „applications.commands“ auf deinen Server einladen (sonst gibt es keine Befehle wie /stats).</li>
+          <li>Im Status-Kanal braucht er: Kanal ansehen, Nachrichtenverlauf lesen, Nachrichten senden, Links einbetten, Dateien anhängen (für das Server-Icon), Nachrichten anheften. Im Chat-Kanal: Kanal ansehen, Nachrichtenverlauf lesen, Nachrichten senden, Links einbetten, Webhooks verwalten, Nachrichten anheften (für die Info-Karte). Im Befehle- und Adress-Kanal: Kanal ansehen, Nachrichtenverlauf lesen, Nachrichten senden, Links einbetten, Nachrichten anheften.</li>
+          <li>Token und die IDs hier eintragen und die Brücke einschalten. Befehle- und Adress-Kanal sind freiwillig.</li>
         </ol>
       </Disclosure>
     </div>

@@ -439,7 +439,14 @@ export interface DiscordInfo {
   chatChannelId: string;
   /** Name in der Statuskarte; leer = „Minecraft-Server“. */
   serverName: string;
+  /** Adresse für Freunde; leer = noch keine. Steht in /adresse und der Adress-Karte. */
+  address: string;
+  /** Optionale Kanäle für Info-Karten; leer = keine Karte dort. */
+  commandsChannelId: string;
+  addressChannelId: string;
   events: DiscordEvents;
+  /** Hinweise der verbundenen Brücke, z. B. fehlende Rechte für eine Info-Karte. */
+  warnings: string[];
   /** Der Token selbst verlässt den Server nie. */
   hasToken: boolean;
   /** off = ausgeschaltet, incomplete = es fehlt etwas, error = Verbindung ging nicht. */
