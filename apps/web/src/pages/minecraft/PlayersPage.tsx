@@ -8,11 +8,12 @@ import { count, dateTime, uptime } from '../../format.ts';
 import { useMinecraft } from './context.ts';
 
 /** Kopf aus dem Skin (Gesicht + Hut-Ebene). Ohne Skin bleibt der Anfangsbuchstabe sichtbar. */
-export function PlayerHead({ name, size = 32 }: { name: string; size?: number }) {
+export function PlayerHead({ name, uuid, size = 32 }: { name: string; uuid: string; size?: number }) {
+  const url = `url(/api/minecraft/skins/${uuid})`;
   return (
     <span className="mc-player-head" style={{ '--s': `${size}px` } as CSSProperties} aria-hidden="true">
       {name.slice(0, 1).toUpperCase()}
-      <span className="mc-player-skin" style={{ backgroundImage: `url(/api/minecraft/skins/${encodeURIComponent(name)}), url(/api/minecraft/skins/${encodeURIComponent(name)})` }} />
+      <span className="mc-player-skin" style={{ backgroundImage: `${url}, ${url}` }} />
     </span>
   );
 }
@@ -65,7 +66,7 @@ export function PlayersPage() {
             {players.map((p) => (
               <li key={p.uuid}>
                 <button type="button" className="mc-player-row" aria-pressed={p.uuid === selected} onClick={() => setSelected(p.uuid === selected ? null : p.uuid)}>
-                  <PlayerHead name={p.name} />
+                  <PlayerHead name={p.name} uuid={p.uuid} />
                   <span className="mc-player-text">
                     <span className="mc-player-name">{p.name}</span>
                     <Badges p={p} />
@@ -106,12 +107,20 @@ function PlayerDetail({ player: p, data, onChanged }: { player: MinecraftPlayer;
   const others = data.players.filter((o) => o.online && o.uuid !== p.uuid);
   const [target, setTarget] = useState(others[0]?.name ?? '');
 
+  // Neu laden, wenn der Server die Spielerdaten gespeichert hat (lastSeen) oder jemand kommt/geht.
   useEffect(() => {
-    api<MinecraftPlayerStats>(`/api/minecraft/players/${p.uuid}/stats`).then(setStats, (e) => {
-      setStats(e instanceof ApiErrorException && e.status === 404 ? 'none' : null);
-      if (!(e instanceof ApiErrorException && e.status === 404)) setMsg({ text: errorText(e), ok: false });
-    });
-  }, [p.uuid]);
+    let stale = false;
+    api<MinecraftPlayerStats>(`/api/minecraft/players/${p.uuid}/stats`).then(
+      (r) => !stale && setStats(r),
+      (e) => {
+        if (stale) return;
+        const missing = e instanceof ApiErrorException && e.status === 404;
+        setStats((s) => (missing ? 'none' : s));
+        if (!missing) setMsg({ text: errorText(e), ok: false });
+      },
+    );
+    return () => { stale = true; };
+  }, [p.uuid, p.lastSeen, p.online]);
   useEffect(() => {
     if (!others.some((o) => o.name === target)) setTarget(others[0]?.name ?? '');
   }, [others, target]);
@@ -120,7 +129,7 @@ function PlayerDetail({ player: p, data, onChanged }: { player: MinecraftPlayer;
     setBusy(action);
     setMsg(null);
     try {
-      await api(`/api/minecraft/players/${encodeURIComponent(p.name)}/action`, { method: 'POST', body: JSON.stringify(action === 'tp' ? { action, target } : { action }) });
+      await api(`/api/minecraft/players/${encodeURIComponent(p.name)}/action`, { method: 'POST', body: JSON.stringify(action === 'tp' ? { action, uuid: p.uuid, target } : { action, uuid: p.uuid }) });
       setMsg({ text: `${p.name} ${DONE[action]}`, ok: true });
       onChanged();
     } catch (err) {
@@ -147,7 +156,7 @@ function PlayerDetail({ player: p, data, onChanged }: { player: MinecraftPlayer;
   return (
     <section className="card stack mc-player-detail" aria-labelledby="mc-player-title">
       <div className="mc-player-top">
-        <PlayerHead name={p.name} size={56} />
+        <PlayerHead name={p.name} uuid={p.uuid} size={56} />
         <div className="mc-stack-tight">
           <h2 id="mc-player-title">{p.name}</h2>
           <Badges p={p} />

@@ -10,7 +10,7 @@ import fs from 'node:fs/promises';
 import { atomicWrite, readRegular } from './files.ts';
 import { GAME_RULES, isPng64, parseGameRule, parseList, parseProperties, parseTps, updateProperties, validateGameRule, validateProperties, EDITABLE_PROPERTIES } from './props.ts';
 import { archiveWorld, listWorlds } from './worlds.ts';
-import { actionCommands, createSkinCache, isPlayerName, listPlayers, parseListUuids, PLAYER_ACTIONS, readStats } from './players.ts';
+import { actionCommands, commandFailed, createSkinCache, isPlayerName, isUuid, listPlayers, parseListUuids, PLAYER_ACTIONS, readStats } from './players.ts';
 import type { MinecraftPlayerAction, MinecraftPlayers } from '@mainframe/shared';
 import { USER_AGENT } from './logic.ts';
 
@@ -282,8 +282,9 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
 
     const levelName = async () => {
       const level = parseProperties(await readProps()).get('level-name') || 'world';
-      // Weltname landet in einem Pfad: nur einfache Namen.
-      return /^[A-Za-z0-9_-]+$/.test(level) ? level : 'world';
+      // Weltname landet in einem Pfad: Leerzeichen gehen, Pfadtrenner und „..“ nicht.
+      if (/[\/]/.test(level) || level.includes('\\') || level.includes('\u0000') || level === '.' || level === '..') throw new MainframeError('invalid_input', 'Der Weltname in server.properties ist ungewöhnlich, so lese ich da nichts.', 400);
+      return level;
     };
 
     app.get('/api/minecraft/players', async (): Promise<MinecraftPlayers> => {
@@ -305,15 +306,17 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
       return stats;
     });
 
-    app.get<{ Params: { name: string } }>('/api/minecraft/skins/:name', async (req, reply) => {
-      const png = await skin(req.params.name);
+    app.get<{ Params: { uuid: string } }>('/api/minecraft/skins/:uuid', async (req, reply) => {
+      const png = await skin(req.params.uuid);
       if (!png) throw new MainframeError('not_found', 'Kein Skin gefunden.', 404);
       return reply.header('cache-control', 'private, max-age=21600').type('image/png').send(png);
     });
 
-    app.post<{ Params: { name: string }; Body: { action?: unknown; target?: unknown } | undefined }>('/api/minecraft/players/:name/action', async (req) => {
+    app.post<{ Params: { name: string }; Body: { action?: unknown; target?: unknown; uuid?: unknown } | undefined }>('/api/minecraft/players/:name/action', async (req) => {
       const { name } = req.params;
       const action = req.body?.action;
+      const uuid = req.body?.uuid;
+      if (!isUuid(uuid)) throw new MainframeError('invalid_input', 'Ungültige Spieler-ID.', 400);
       if (!PLAYER_ACTIONS.includes(action as MinecraftPlayerAction)) throw new MainframeError('invalid_input', 'Unbekannte Aktion.', 400);
       const target = typeof req.body?.target === 'string' ? req.body.target : undefined;
       const commands = actionCommands(action as MinecraftPlayerAction, name, target);
@@ -326,10 +329,18 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
       const online = parseListUuids(list).map((p) => p.name.toLowerCase());
       if (needsOnline && !online.includes(name.toLowerCase())) throw new MainframeError('not_online', `${name} ist gerade nicht online.`, 409);
       if (action === 'tp' && !online.includes(target!.toLowerCase())) throw new MainframeError('not_online', `${target} ist gerade nicht online.`, 409);
+      // Befehle gehen per Name. Der Name muss zu genau dieser UUID gehören, sonst trifft es nach einer Umbenennung den Falschen.
+      const known = await listPlayers(dataDir(), await levelName(), parseListUuids(list));
+      const same = known.filter((p) => p.name.toLowerCase() === name.toLowerCase());
+      const me2 = same.find((p) => p.uuid === uuid.toLowerCase());
+      if (!me2 || (same.length > 1 && !me2.online)) {
+        throw new MainframeError('ambiguous', `Der Name ${name} gehört gerade nicht eindeutig zu diesem Spieler. Lade die Liste neu.`, 409);
+      }
       const outputs: string[] = [];
       for (const c of commands) {
         const out = await rcon(c);
         if (out === null) throw new MainframeError('not_ready', 'Der Server hat nicht geantwortet. Versuch es gleich nochmal.', 409);
+        if (commandFailed(out)) throw new MainframeError('command_failed', `Minecraft sagt: ${out.trim().slice(0, 200)}`, 409);
         outputs.push(out.trim());
       }
       app.events?.add('info', `Minecraft: ${action} ${name}${target && isPlayerName(target) ? ` → ${target}` : ''}`);

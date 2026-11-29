@@ -396,27 +396,48 @@ describe('Minecraft Spieler', () => {
   it('führt feste Aktionen aus, Streiche nur bei Online-Spielern', async () => {
     const { app, cookie, compose } = await setup();
     compose.execFn = online;
+    write('usercache.json', JSON.stringify([{ name: 'Steve', uuid: STEVE }, { name: 'Alex', uuid: ALEX }]));
     const act = (name: string, payload: object) => app.inject({ method: 'POST', url: `/api/minecraft/players/${name}/action`, headers: { cookie }, payload });
-    expect((await act('Steve', { action: 'lightning' })).statusCode).toBe(200);
+    expect((await act('Steve', { action: 'lightning', uuid: STEVE })).statusCode).toBe(200);
     expect(compose.calls.at(-1)).toContain('summon minecraft:lightning_bolt');
-    expect((await act('Alex', { action: 'op' })).statusCode).toBe(200);
+    expect((await act('Alex', { action: 'op', uuid: ALEX })).statusCode).toBe(200);
     expect(compose.calls.at(-1)).toContain('"op Alex"');
-    expect((await act('Alex', { action: 'creeper' })).statusCode).toBe(409);
-    expect((await act('Steve', { action: 'tp', target: 'Alex' })).statusCode).toBe(409);
-    expect((await act('Steve', { action: 'stop' })).statusCode).toBe(400);
-    expect((await act('Steve%20%40a', { action: 'op' })).statusCode).toBe(400);
+    expect((await act('Alex', { action: 'creeper', uuid: ALEX })).statusCode).toBe(409);
+    expect((await act('Steve', { action: 'tp', uuid: STEVE, target: 'Alex' })).statusCode).toBe(409);
+    expect((await act('Steve', { action: 'stop', uuid: STEVE })).statusCode).toBe(400);
+    expect((await act('Steve', { action: 'op' })).statusCode).toBe(400);
+    expect((await act('Steve%20%40a', { action: 'op', uuid: STEVE })).statusCode).toBe(400);
+  });
+
+  it('trifft nach einer Umbenennung nicht den Falschen', async () => {
+    const { app, cookie, compose } = await setup();
+    compose.execFn = (args) => (args[1] === 'list uuids' ? 'There are 0 of a max of 20 players online: ' : 'ok');
+    // Alex hieß früher Steve (ops.json), ein anderes Konto heißt jetzt Steve.
+    write('usercache.json', JSON.stringify([{ name: 'Steve', uuid: STEVE }]));
+    write('ops.json', JSON.stringify([{ name: 'Steve', uuid: ALEX }]));
+    const res = await app.inject({ method: 'POST', url: '/api/minecraft/players/Steve/action', headers: { cookie }, payload: { action: 'ban', uuid: ALEX } });
+    expect(res.statusCode).toBe(409);
+    expect(compose.calls.some((c) => c.includes('ban Steve'))).toBe(false);
+  });
+
+  it('meldet, wenn Minecraft den Befehl ablehnt', async () => {
+    const { app, cookie, compose } = await setup();
+    compose.execFn = (args) => (args[1] === 'list uuids' ? `There are 1 of a max of 20 players online: Steve (${STEVE})` : 'Nothing changed. The player is already an operator');
+    const res = await app.inject({ method: 'POST', url: '/api/minecraft/players/Steve/action', headers: { cookie }, payload: { action: 'op', uuid: STEVE } });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().message).toContain('already an operator');
   });
 
   it('Aktionen brauchen einen laufenden Server', async () => {
     const { app, cookie, state } = await setup();
     state.running = false;
-    const res = await app.inject({ method: 'POST', url: '/api/minecraft/players/Steve/action', headers: { cookie }, payload: { action: 'op' } });
+    const res = await app.inject({ method: 'POST', url: '/api/minecraft/players/Steve/action', headers: { cookie }, payload: { action: 'op', uuid: STEVE } });
     expect(res.statusCode).toBe(409);
   });
 
-  it('Skin: 404, wenn Mojang den Namen nicht kennt', async () => {
+  it('Skin: 404 für Offline-Spieler, 400 für Unsinn', async () => {
     const { app, cookie } = await setup();
-    expect((await app.inject({ method: 'GET', url: '/api/minecraft/skins/Steve', headers: { cookie } })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: '/api/minecraft/skins/5627dd98-e6be-3c21-b8a8-e92344183641', headers: { cookie } })).statusCode).toBe(404);
     expect((await app.inject({ method: 'GET', url: '/api/minecraft/skins/a.b', headers: { cookie } })).statusCode).toBe(400);
   });
 });

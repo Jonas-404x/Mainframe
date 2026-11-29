@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { actionCommands, createSkinCache, isPlayerName, isUuid, parseListUuids, parsePlayerFile, summarizeStats } from '../src/minecraft/players.ts';
+import { actionCommands, commandFailed, createSkinCache, isPlayerName, isUuid, parseListUuids, parsePlayerFile, summarizeStats } from '../src/minecraft/players.ts';
 
 const STEVE = '069a79f4-44e9-4726-a5be-fca90e38aaf5';
 const ALEX = '853c80ef-3c37-49fd-aa49-938b674adae6';
@@ -22,6 +22,8 @@ describe('Spieler-Hilfen', () => {
     ]);
     expect(parseListUuids('There are 0 of a max of 20 players online: ')).toEqual([]);
     expect(parseListUuids('Unknown command')).toEqual([]);
+    // Bedrock-Spieler (Floodgate-Präfix) dürfen nicht zu einem Java-Namen werden.
+    expect(parseListUuids(`There are 2 of a max of 20 players online: .Steve (${ALEX}), Steve (${STEVE})`)).toEqual([{ name: 'Steve', uuid: STEVE }]);
   });
 
   it('liest usercache, ops & Co. und überspringt Kaputtes', () => {
@@ -51,6 +53,14 @@ describe('Spieler-Hilfen', () => {
     expect(summarizeStats(raw)).toEqual({ playTimeSeconds: 3600, deaths: 3, mobKills: 41, playerKills: 1, jumps: 900, distanceKm: 2, blocksMined: 120 });
     expect(summarizeStats('{}')).toEqual({ playTimeSeconds: 0, deaths: 0, mobKills: 0, playerKills: 0, jumps: 0, distanceKm: 0, blocksMined: 0 });
     expect(summarizeStats('kaputt')).toBeNull();
+    expect(summarizeStats(JSON.stringify({ stats: { 'minecraft:custom': { 'minecraft:play_one_minute': 72000 } } }))?.playTimeSeconds).toBe(3600);
+  });
+
+  it('erkennt fehlgeschlagene Befehle', () => {
+    expect(commandFailed('No player was found')).toBe(true);
+    expect(commandFailed('Nothing changed. The player is already an operator')).toBe(true);
+    expect(commandFailed('Made Steve a server operator')).toBe(false);
+    expect(commandFailed('Teleported Steve to Alex')).toBe(false);
   });
 
   it('baut feste Befehle aus Aktionen', () => {
@@ -88,15 +98,22 @@ describe('Skin-Cache', () => {
   it('holt den Skin einmal und merkt ihn sich', async () => {
     const { f, calls } = fake('http://textures.minecraft.net/texture/abc123');
     const get = createSkinCache(f, 'test');
-    expect(await get('Steve')).toEqual(PNG);
-    expect(await get('steve')).toEqual(PNG);
-    expect(calls).toHaveLength(3);
-    expect(calls[2]).toBe('https://textures.minecraft.net/texture/abc123');
+    expect(await get(STEVE)).toEqual(PNG);
+    expect(await get(STEVE.toUpperCase())).toEqual(PNG);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toBe('https://sessionserver.mojang.com/session/minecraft/profile/069a79f444e94726a5befca90e38aaf5');
+    expect(calls[1]).toBe('https://textures.minecraft.net/texture/abc123');
+  });
+
+  it('fragt für Offline-Spieler (UUID v3) gar nicht erst', async () => {
+    const { f, calls } = fake('http://textures.minecraft.net/texture/abc123');
+    expect(await createSkinCache(f, 'test')('5627dd98-e6be-3c21-b8a8-e92344183641')).toBeNull();
+    expect(calls).toHaveLength(0);
   });
 
   it('lädt nichts von fremden Adressen', async () => {
     const { f, calls } = fake('https://evil.example/texture/abc');
-    expect(await createSkinCache(f, 'test')('Steve')).toBeNull();
-    expect(calls).toHaveLength(2);
+    expect(await createSkinCache(f, 'test')(STEVE)).toBeNull();
+    expect(calls).toHaveLength(1);
   });
 });

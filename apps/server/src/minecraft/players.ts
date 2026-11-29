@@ -13,15 +13,22 @@ export const isUuid = (s: unknown): s is string => typeof s === 'string' && UUID
 
 interface NamedUuid { name: string; uuid: string }
 
-/** „There are 2 of a max of 20 players online: Steve (uuid), Alex (uuid)“ → Namen mit UUID. */
+/** „There are 2 of a max of 20 players online: Steve (uuid), Alex (uuid)“ → Namen mit UUID.
+ * Jeder Eintrag muss ganz passen: „.Steve“ (Bedrock) darf nicht zu „Steve“ werden. */
 export function parseListUuids(out: string): NamedUuid[] {
   const colon = out.indexOf(':');
   if (colon < 0) return [];
-  const res: NamedUuid[] = [];
-  for (const m of out.slice(colon + 1).matchAll(/([A-Za-z0-9_]{1,16}) \(([0-9a-f-]{36})\)/gi)) {
-    if (isUuid(m[2])) res.push({ name: m[1], uuid: m[2].toLowerCase() });
-  }
-  return res;
+  const rest = out.slice(colon + 1).trim();
+  if (!rest) return [];
+  return rest.split(', ').flatMap((entry) => {
+    const m = /^(\S+) \(([0-9a-f-]{36})\)$/i.exec(entry.trim());
+    return m && isPlayerName(m[1]) && isUuid(m[2]) ? [{ name: m[1], uuid: m[2].toLowerCase() }] : [];
+  });
+}
+
+/** Zeigt die Antwort von Minecraft, dass der Befehl nicht ging? */
+export function commandFailed(out: string): boolean {
+  return /no player was found|unknown or incomplete command|incorrect argument|could not|does not exist|nothing changed|is not (?:banned|whitelisted|an operator)|^error/im.test(out);
 }
 
 /** usercache.json, ops.json, whitelist.json, banned-players.json: Liste mit name/uuid. Kaputtes fällt raus. */
@@ -57,7 +64,8 @@ export function summarizeStats(text: string): MinecraftPlayerStats | null {
   const cm = Object.entries(custom).reduce((s, [k, v]) => (k.endsWith('_one_cm') ? s + num(v) : s), 0);
   const mined = Object.values(stats['minecraft:mined'] ?? {}).reduce<number>((s, v) => s + num(v), 0);
   return {
-    playTimeSeconds: Math.round(c('play_time') / 20),
+    // Vor 1.17 hieß die Spielzeit play_one_minute (ebenfalls in Ticks).
+    playTimeSeconds: Math.round((c('play_time') || c('play_one_minute')) / 20),
     deaths: c('deaths'),
     mobKills: c('mob_kills'),
     playerKills: c('player_kills'),
@@ -142,18 +150,16 @@ const SKIN_TTL = 6 * 60 * 60 * 1000;
 const MAX_SKIN = 64 * 1024;
 const MAX_CACHE = 200;
 
-/** Skins bei Mojang holen und im Speicher halten. null = Spieler hat keinen (Offline-Name, Fehler). */
+/** Skins bei Mojang holen und im Speicher halten. Nur echte Java-Konten (UUID Version 4):
+ * Offline-Spieler (Version 3) hätten sonst den Skin eines Fremden mit gleichem Namen. */
 export function createSkinCache(fetchImpl: typeof fetch, userAgent: string) {
   const cache = new Map<string, { at: number; png: Buffer | null }>();
   const get = async (url: string, accept: string) => {
     const res = await fetchImpl(url, { headers: { 'user-agent': userAgent, accept }, signal: AbortSignal.timeout(5000) });
     return res.ok ? res : null;
   };
-  const load = async (name: string): Promise<Buffer | null> => {
-    const prof = await get(`https://api.mojang.com/users/profiles/minecraft/${name}`, 'application/json');
-    const id = prof ? ((await prof.json()) as { id?: unknown }).id : null;
-    if (typeof id !== 'string' || !/^[0-9a-f]{32}$/i.test(id)) return null;
-    const sess = await get(`https://sessionserver.mojang.com/session/minecraft/profile/${id}`, 'application/json');
+  const load = async (uuid: string): Promise<Buffer | null> => {
+    const sess = await get(`https://sessionserver.mojang.com/session/minecraft/profile/${uuid.replace(/-/g, '')}`, 'application/json');
     const props = sess ? ((await sess.json()) as { properties?: { name?: string; value?: string }[] }).properties : null;
     const tex = props?.find((p) => p.name === 'textures')?.value;
     if (!tex) return null;
@@ -165,12 +171,13 @@ export function createSkinCache(fetchImpl: typeof fetch, userAgent: string) {
     const isPng = buf.length > 8 && buf.length <= MAX_SKIN && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
     return isPng ? buf : null;
   };
-  return async (name: string): Promise<Buffer | null> => {
-    if (!isPlayerName(name)) throw new MainframeError('invalid_input', 'Ungültiger Spielername.', 400);
-    const key = name.toLowerCase();
+  return async (uuid: string): Promise<Buffer | null> => {
+    if (!isUuid(uuid)) throw new MainframeError('invalid_input', 'Ungültige Spieler-ID.', 400);
+    const key = uuid.toLowerCase();
+    if (key[14] !== '4') return null;
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < SKIN_TTL) return hit.png;
-    const png = await load(name).catch(() => null);
+    const png = await load(key).catch(() => null);
     if (cache.size >= MAX_CACHE) cache.delete(cache.keys().next().value!);
     cache.set(key, { at: Date.now(), png });
     return png;
