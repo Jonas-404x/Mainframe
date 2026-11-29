@@ -441,9 +441,14 @@ export interface DiscordInfo {
   serverName: string;
   /** Adresse für Freunde; leer = noch keine. Steht in /adresse und der Adress-Karte. */
   address: string;
-  /** Optionale Kanäle für Info-Karten; leer = keine Karte dort. */
-  commandsChannelId: string;
-  addressChannelId: string;
+  /** Kanal je Info-Karte: Kanal-ID, „off“ = keine Karte, fehlt = automatisch nach Kanalname. */
+  cards: Partial<Record<DiscordCardKey, string>>;
+  /** Regeln, eine pro Zeile; leer = Standardregeln. */
+  rules: string;
+  /** Textkanäle, die der Bot sieht; null = nicht verbunden. */
+  channels: { id: string; name: string }[] | null;
+  /** Wohin jede Info-Karte gerade geht; null = keine. */
+  cardChannels: Record<DiscordCardKey, string | null>;
   events: DiscordEvents;
   /** Hinweise der verbundenen Brücke, z. B. fehlende Rechte für eine Info-Karte. */
   warnings: string[];
@@ -453,6 +458,8 @@ export interface DiscordInfo {
   state: 'off' | 'incomplete' | 'starting' | 'connected' | 'error';
   error: string | null;
 }
+
+export type DiscordCardKey = 'willkommen' | 'regeln' | 'updates' | 'befehle' | 'adresse';
 
 export interface DiscordEvents {
   chat: boolean;

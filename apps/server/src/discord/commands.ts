@@ -1,6 +1,7 @@
 /** Slash-Befehle und Info-Karten: was es gibt und wie die Antworten aussehen. Kein Discord-Code, nur Daten. */
 import type { MinecraftPlayerStats } from '@mainframe/shared';
 import { COLOR_OFFLINE, COLOR_ONLINE, headUrl } from './embeds.ts';
+import { CARD_KEYS, type CardKey } from './settings.ts';
 
 export interface Embed {
   color?: number;
@@ -198,15 +199,71 @@ export function topEmbed(category: TopCategory, players: { name: string; stats: 
 }
 
 /** Info-Karten: je Kanal eine angeheftete Nachricht, die erklärt, wofür er da ist. */
+export type InfoKey = 'status' | 'chat' | CardKey;
+
 export interface InfoCard {
   /** Fester Schlüssel; steht in der Fußzeile, daran erkennt die Brücke ihre Karte wieder. */
-  key: 'chat' | 'befehle' | 'adresse';
+  key: InfoKey;
   channelId: string;
   embed: Embed;
 }
 
+export interface Channel { id: string; name: string }
+
 export const INFO_FOOTER = 'Mainframe · Info';
-export const infoFooter = (key: InfoCard['key']) => `${INFO_FOOTER} · ${key}`;
+export const infoFooter = (key: InfoKey) => `${INFO_FOOTER} · ${key}`;
+
+export const DEFAULT_RULES = [
+  'Sei freundlich zu allen.',
+  'Kein Griefing: mach nichts kaputt, was dir nicht gehört.',
+  'Keine Cheats, Hacks oder X-Ray.',
+  'Kein Spam, keine Werbung.',
+  'Hör auf die Admins.',
+];
+
+/** Wofür ein Kanal da ist, in einer Zeile (für die Willkommen-Karte). */
+const PURPOSE: Record<InfoKey, string> = {
+  regeln: 'Die Regeln, bitte kurz lesen',
+  updates: 'Neuigkeiten zum Server',
+  adresse: 'Adresse und wie du beitrittst',
+  status: 'Läuft der Server gerade, wer ist online?',
+  chat: 'Chat mit allen im Spiel',
+  befehle: 'Befehle für den Bot, z. B. /stats',
+  willkommen: 'Hier bist du gerade',
+};
+
+// Woran der Bot einen Kanal erkennt, wenn keiner fest eingestellt ist. Verglichen wird ohne Emojis und Zeichen.
+const KEYWORDS: Record<CardKey, string[]> = {
+  willkommen: ['willkommen', 'welcome', 'begruessung', 'begrüßung'],
+  regeln: ['regeln', 'regelwerk', 'rules'],
+  updates: ['updates', 'update', 'news', 'neuigkeiten', 'ankuendigungen', 'ankündigungen', 'announcements'],
+  befehle: ['befehle', 'commands', 'botbefehle', 'botcommands'],
+  adresse: ['serveradresse', 'adresse', 'address', 'serverip', 'ip'],
+};
+const normalize = (name: string) => name.toLowerCase().replace(/[^a-z0-9äöüß]/g, '');
+
+/** Kanal je Karte: fest eingestellt, aus (null) oder automatisch nach Name. Status- und Chat-Kanal werden nie automatisch genommen. */
+export function resolveCardChannels(
+  chosen: Partial<Record<CardKey, string>>,
+  channels: Channel[] | null,
+  taken: string[],
+): Record<CardKey, string | null> {
+  const out = {} as Record<CardKey, string | null>;
+  for (const key of CARD_KEYS) {
+    const v = chosen[key];
+    if (v === 'off') { out[key] = null; continue; }
+    // Fest eingestellt: gilt, solange der Kanal existiert (ohne Kanalliste nicht prüfbar, dann trotzdem).
+    if (v && (!channels || channels.some((c) => c.id === v))) { out[key] = v; continue; }
+    const words = KEYWORDS[key];
+    const hit = channels?.find((c) => !taken.includes(c.id) && words.some((w) => {
+      const n = normalize(c.name);
+      // „ip“ nur als ganzer Name, sonst passt z. B. „tipps“.
+      return w === 'ip' ? n === 'ip' : n.includes(w);
+    }));
+    out[key] = hit?.id ?? null;
+  }
+  return out;
+}
 
 export function chatCard(): Embed {
   return {
@@ -220,13 +277,71 @@ export function chatCard(): Embed {
   };
 }
 
-export function infoCards(s: { chatChannelId: string; commandsChannelId: string; addressChannelId: string }, facts: ServerFacts): InfoCard[] {
-  const cards: InfoCard[] = [{ key: 'chat', channelId: s.chatChannelId, embed: chatCard() }];
-  if (s.commandsChannelId) cards.push({ key: 'befehle', channelId: s.commandsChannelId, embed: helpEmbed() });
-  if (s.addressChannelId) {
-    // Ohne „Gerade online“: die Karte soll sich nicht bei jedem Start und Stopp ändern.
-    const e = addressEmbed(facts);
-    cards.push({ key: 'adresse', channelId: s.addressChannelId, embed: { ...e, fields: e.fields?.filter((f) => !f.name.includes('Gerade')) } });
-  }
+export function statusCard(): Embed {
+  return {
+    color: COLOR_ONLINE,
+    title: '📡 Server-Status',
+    description: [
+      'Die angeheftete Statuskarte zeigt live, ob der Server läuft, wer online ist und welche Version er hat.',
+      'Sie aktualisiert sich von selbst, du musst nichts tun.',
+    ].join(NL),
+  };
+}
+
+export function updatesCard(): Embed {
+  return {
+    color: COLOR_ONLINE,
+    title: '📢 Updates',
+    description: [
+      'Hier stehen Neuigkeiten zum Server: neue Versionen, Wartung, Events und Änderungen.',
+      'Tipp: Benachrichtigungen für diesen Kanal anlassen, dann verpasst du nichts.',
+    ].join(NL),
+  };
+}
+
+export function rulesCard(rules: string): Embed {
+  const lines = rules.split(NL).map((l) => l.trim()).filter(Boolean);
+  const list = (lines.length ? lines : DEFAULT_RULES).map((l, i) => `**${i + 1}.** ${cut(l, 200)}`);
+  return {
+    color: COLOR_ONLINE,
+    title: '📜 Regeln',
+    description: cut([...list, '', 'Wer sich nicht daran hält, kann vom Server fliegen.'].join(NL), 3500),
+  };
+}
+
+export function welcomeCard(serverName: string, address: string | undefined, where: Partial<Record<InfoKey, string | null>>): Embed {
+  const name = cut(serverName.trim() || 'unserem Minecraft-Server', 100);
+  const order: InfoKey[] = ['regeln', 'adresse', 'status', 'chat', 'befehle', 'updates'];
+  const lines = order.flatMap((k) => (where[k] ? [`<#${where[k]}> · ${PURPOSE[k]}`] : []));
+  return {
+    color: COLOR_ONLINE,
+    title: `👋 Willkommen auf ${name}!`,
+    description: ['Schön, dass du da bist. Hier findest du alles:', '', ...lines].join(NL),
+    ...(address ? { fields: [{ name: '🌐 Adresse', value: `\`${address}\``, inline: false }] } : {}),
+  };
+}
+
+export interface CardInput {
+  statusChannelId: string;
+  chatChannelId: string;
+  serverName: string;
+  rules: string;
+  cards: Partial<Record<CardKey, string>>;
+}
+
+export function infoCards(s: CardInput, facts: ServerFacts, channels: Channel[] | null): InfoCard[] {
+  const where = resolveCardChannels(s.cards, channels, [s.statusChannelId, s.chatChannelId]);
+  const all: Record<InfoKey, string | null> = { status: s.statusChannelId || null, chat: s.chatChannelId || null, ...where };
+  const cards: InfoCard[] = [];
+  const add = (key: InfoKey, embed: Embed) => { const id = all[key]; if (id) cards.push({ key, channelId: id, embed }); };
+  add('willkommen', welcomeCard(s.serverName, facts.address, all));
+  add('regeln', rulesCard(s.rules));
+  add('status', statusCard());
+  add('chat', chatCard());
+  add('befehle', helpEmbed());
+  // Ohne „Gerade online“: die Karte soll sich nicht bei jedem Start und Stopp ändern.
+  const a = addressEmbed(facts);
+  add('adresse', { ...a, fields: a.fields?.filter((f) => !f.name.includes('Gerade')) });
+  add('updates', updatesCard());
   return cards.map((c) => ({ ...c, embed: { ...c.embed, footer: { text: infoFooter(c.key) } } }));
 }

@@ -2,7 +2,7 @@ import { Client, ChannelType, Events, GatewayIntentBits } from 'discord.js';
 import type { Guild, Interaction, Message, TextChannel, Webhook } from 'discord.js';
 import { createHash } from 'node:crypto';
 import { eventEmbed, headUrl, ICON_NAME, statusEmbed, type StatusView } from './embeds.ts';
-import { COMMAND_DEFS, errorEmbed, INFO_FOOTER, infoFooter, type CommandCall, type Embed, type InfoCard } from './commands.ts';
+import { COMMAND_DEFS, errorEmbed, INFO_FOOTER, infoFooter, type Channel, type CommandCall, type Embed, type InfoCard } from './commands.ts';
 
 export interface DiscordConfig {
   token: string; guildId: string; statusChannelId: string; chatChannelId: string;
@@ -22,6 +22,8 @@ export interface DiscordBridge {
   setCards(cards: InfoCard[]): Promise<void>;
   /** Hinweise für die Einstellungsseite, z. B. fehlende Rechte. Nie Token oder Interna. */
   notes(): string[];
+  /** Textkanäle des Servers, die der Bot sehen kann (für die Auswahl der Info-Karten). null = noch nicht bekannt. */
+  channels(): Channel[] | null;
 }
 
 export interface DiscordHooks {
@@ -33,7 +35,10 @@ export interface DiscordHooks {
   log?: (line: string) => void;
 }
 
-const CARD_LABEL: Record<InfoCard['key'], string> = { chat: 'Minecraft-Chat', befehle: 'Befehle', adresse: 'Serveradresse' };
+const CARD_LABEL: Record<InfoCard['key'], string> = {
+  status: 'Server-Status', chat: 'Minecraft-Chat', befehle: 'Befehle', adresse: 'Serveradresse',
+  willkommen: 'Willkommen', regeln: 'Regeln', updates: 'Updates',
+};
 const CARD_RETRY = 10 * 60 * 1000;
 const isInfo = (m: Message) => !!m.embeds?.[0]?.footer?.text?.startsWith(INFO_FOOTER);
 
@@ -61,6 +66,7 @@ export function createDiscordBridge(
   let cardsFailedAt = -Infinity;
   let cardsFailedKey = '';
   let cardNotes: string[] = [];
+  let channelList: Channel[] | null = null;
   const cardMsgs = new Map<InfoCard['key'], Message>();
   let active = false;
   let latest: DiscordStatus = { online: false, players: 0, max: 0, names: [] };
@@ -254,6 +260,16 @@ export function createDiscordBridge(
         await Promise.all([ready, next.login(settings.token)]);
         clearTimeout(readyTimer);
         guild = await next.guilds.fetch(settings.guildId);
+        // Kanalliste für die Info-Karten; geht das nicht, bleiben nur die fest eingestellten Kanäle.
+        try {
+          const all = await guild.channels.fetch();
+          channelList = [...all.values()]
+            .filter((c): c is TextChannel => c?.type === ChannelType.GuildText && !!next.user && !!c.permissionsFor(next.user)?.has('ViewChannel'))
+            .sort((a, b) => a.rawPosition - b.rawPosition)
+            .map((c) => ({ id: c.id, name: c.name }));
+        } catch {
+          channelList = null;
+        }
         const [statusChannel, chatChannel] = await Promise.all([
           guild.channels.fetch(settings.statusChannelId), guild.channels.fetch(settings.chatChannelId),
         ]);
@@ -344,6 +360,7 @@ export function createDiscordBridge(
       return queue(async () => { cards = snapshot; await syncCards(); });
     },
     notes: () => (active ? [...(commandNote ? [commandNote] : []), ...cardNotes] : []),
+    channels: () => (active && channelList ? channelList.map((c) => ({ ...c })) : null),
     postEvent: e => {
       const snapshot = { ...e };
       return queue(async () => {

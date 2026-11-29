@@ -22,6 +22,7 @@ function fakeBridge(opts: { failStart?: boolean } = {}) {
   let config: DiscordConfig | null = null;
   const statuses: DiscordStatus[] = [];
   const cards: InfoCard[][] = [];
+  let channelList: { id: string; name: string }[] | null = null;
   let hooksRef: DiscordHooks | null = null;
   const create = (cfg: DiscordConfig, hooks: DiscordHooks): DiscordBridge => {
     config = cfg;
@@ -35,9 +36,10 @@ function fakeBridge(opts: { failStart?: boolean } = {}) {
       postEvent: async (e) => { sent.push({ kind: 'event', data: e }); },
       setCards: async (c) => { cards.push(c); },
       notes: () => ['Hinweis'],
+      channels: () => channelList,
     };
   };
-  return { create, sent, statuses, cards, hooks: () => hooksRef!, chat: (m: { author: string; text: string }) => onChat?.(m), config: () => config };
+  return { create, sent, statuses, cards, setChannels: (c: { id: string; name: string }[] | null) => { channelList = c; }, hooks: () => hooksRef!, chat: (m: { author: string; text: string }) => onChat?.(m), config: () => config };
 }
 
 function fakeEngine(state: { running: boolean }) {
@@ -228,7 +230,7 @@ describe('Discord-Dienst: robust', () => {
     let made = 0;
     const create = (() => {
       made++;
-      return { start: async () => { starts++; if (starts === 1) throw new Error('x'); }, stop: async () => {}, setStatus: async () => {}, postChat: async () => {}, postEvent: async () => {}, setCards: async () => {}, notes: () => [] };
+      return { start: async () => { starts++; if (starts === 1) throw new Error('x'); }, stop: async () => {}, setStatus: async () => {}, postChat: async () => {}, postEvent: async () => {}, setCards: async () => {}, notes: () => [], channels: () => null };
     }) as unknown as Parameters<typeof createDiscordService>[0]['createBridge'];
     const svc = createDiscordService({ engine: fakeEngine({ running: true }).engine, config: ready(), createBridge: create });
     await svc.restart();
@@ -333,13 +335,13 @@ describe('Discord-Routen', () => {
     });
 
     it('zeigt die Adresse und schickt Info-Karten nur für eingetragene Kanäle', async () => {
-      const { ask, b, svc } = await setup({ address: 'mc.example.org:25565', commandsChannelId: '444444444444444444' });
+      const { ask, b, svc } = await setup({ address: 'mc.example.org:25565', cards: { befehle: '444444444444444444' } });
       expect((await ask('adresse')).description).toContain('mc.example.org:25565');
       expect((await ask('version')).description).toContain('26.3');
       expect((await ask('hilfe')).description).toContain('/stats');
       const keys = b.cards.at(-1)!.map((c) => c.key);
-      expect(keys).toEqual(['chat', 'befehle']);
-      expect(b.cards.at(-1)![1]!.channelId).toBe('444444444444444444');
+      expect(keys).toEqual(['status', 'chat', 'befehle']);
+      expect(b.cards.at(-1)![2]!.channelId).toBe('444444444444444444');
       expect(svc.state().warnings).toEqual(['Hinweis']);
     });
 
@@ -353,6 +355,75 @@ describe('Discord-Routen', () => {
       expect(() => config.update({ address: 'https://evil.example' })).toThrow();
       expect(() => config.update({ address: 'a b' })).toThrow();
       expect(config.update({ address: ' mc.example.org ' }).address).toBe('mc.example.org');
+    });
+  });
+
+  describe('Info-Karten in jedem Kanal', () => {
+    const CH = [
+      { id: '500000000000000001', name: '👋willkommen' },
+      { id: '500000000000000002', name: '📜regeln' },
+      { id: '500000000000000003', name: '📢updates' },
+      { id: '500000000000000004', name: '🌐serveradresse' },
+      { id: IDS.statusChannelId, name: '📡mc-status' },
+      { id: IDS.chatChannelId, name: '💬minecraft-chat' },
+      { id: '500000000000000007', name: '🤖befehle' },
+      { id: '500000000000000008', name: 'tipps' },
+    ];
+    it('findet die Kanäle am Namen und schickt in jeden eine Karte', async () => {
+      const config = createDiscordConfig(db);
+      config.update({ enabled: true, ...IDS, serverName: 'Jonas Craft', address: 'mc.example.org' });
+      config.setToken(TOKEN);
+      const b = fakeBridge();
+      b.setChannels(CH);
+      const svc = createDiscordService({ engine: fakeEngine({ running: true }).engine, config, createBridge: b.create });
+      await svc.restart();
+      const cards = b.cards.at(-1)!;
+      expect(cards.map((c) => `${c.key}:${c.channelId}`)).toEqual([
+        'willkommen:500000000000000001', 'regeln:500000000000000002', `status:${IDS.statusChannelId}`, `chat:${IDS.chatChannelId}`,
+        'befehle:500000000000000007', 'adresse:500000000000000004', 'updates:500000000000000003',
+      ]);
+      const welcome = JSON.stringify(cards[0]!.embed);
+      expect(welcome).toContain('Jonas Craft');
+      expect(welcome).toContain('<#500000000000000002>');
+      expect(welcome).toContain('mc.example.org');
+      expect(JSON.stringify(cards[1]!.embed)).toContain('Griefing');
+      expect(cards.every((c) => c.embed.footer?.text === `Mainframe · Info · ${c.key}`)).toBe(true);
+      expect(svc.state().cardChannels.befehle).toBe('500000000000000007');
+      expect(svc.state().channels).toHaveLength(8);
+    });
+
+    it('nimmt feste Kanäle, „off“ und eigene Regeln', async () => {
+      const config = createDiscordConfig(db);
+      config.update({ enabled: true, ...IDS, cards: { updates: 'off', befehle: '500000000000000008' }, rules: ['Nur Holz abbauen', '', 'Keine TNT'].join(String.fromCharCode(10)) });
+      config.setToken(TOKEN);
+      const b = fakeBridge();
+      b.setChannels(CH);
+      const svc = createDiscordService({ engine: fakeEngine({ running: true }).engine, config, createBridge: b.create });
+      await svc.restart();
+      const cards = b.cards.at(-1)!;
+      expect(cards.some((c) => c.key === 'updates')).toBe(false);
+      expect(cards.find((c) => c.key === 'befehle')?.channelId).toBe('500000000000000008');
+      const rules = cards.find((c) => c.key === 'regeln')!.embed.description!;
+      expect(rules).toContain('**1.** Nur Holz abbauen');
+      expect(rules).toContain('**2.** Keine TNT');
+      expect(rules).not.toContain('Griefing');
+      // Leer heißt: wieder automatisch.
+      expect(config.update({ cards: { befehle: '' } }).cards).toEqual({ updates: 'off' });
+    });
+
+    it('übernimmt die alten Felder für Befehle- und Adress-Kanal', () => {
+      db.setSetting('discord_settings', JSON.stringify({ enabled: true, ...IDS, commandsChannelId: '500000000000000007', addressChannelId: '500000000000000004' }));
+      const config = createDiscordConfig(db);
+      expect(config.get().cards).toEqual({ befehle: '500000000000000007', adresse: '500000000000000004' });
+      expect(config.get().enabled).toBe(true);
+    });
+
+    it('lehnt kaputte Regeln und Karten-Werte ab', () => {
+      const config = createDiscordConfig(db);
+      expect(() => config.update({ rules: 'x'.repeat(1501) })).toThrow();
+      expect(() => config.update({ rules: 'a' + String.fromCharCode(7) + 'b' })).toThrow();
+      expect(() => config.update({ cards: { willkommen: 'abc' } })).toThrow();
+      expect(() => config.update({ cards: { quatsch: 'off' } })).toThrow();
     });
   });
 });
