@@ -14,6 +14,27 @@ export async function assertRealDir(dir: string): Promise<void> {
 }
 
 /**
+ * Prüft jeden Zwischenordner zwischen base und base/parts…/Datei: ein verlinkter Ordner (logs,
+ * Welt, playerdata) darf das Lesen nicht aus dem Datenordner herausführen. Fehlt einer, ist das ok.
+ */
+export async function assertRealParents(base: string, parts: string[]): Promise<void> {
+  let dir = base;
+  for (const part of parts.slice(0, -1)) {
+    if (!part || part === '.' || part === '..' || part.includes('/') || part.includes('\\')) {
+      throw new MainframeError('invalid_dir', 'Der Ordner ist kein normaler Ordner.', 400);
+    }
+    dir = path.join(dir, part);
+    await assertRealDir(dir);
+  }
+}
+
+/** readRegular für base/parts…, ohne Symlinks auf dem Weg dorthin. */
+export async function readInside(base: string, parts: string[], maxBytes: number): Promise<Buffer | null> {
+  await assertRealParents(base, parts);
+  return readRegular(path.join(base, ...parts), maxBytes);
+}
+
+/**
  * Liest eine normale Datei, ohne einem Symlink zu folgen (sonst könnte der Container über einen Link
  * Dateien des Rechners lesbar machen). null, wenn es sie nicht gibt; Fehler bei allem anderen.
  */

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### New Spieler page
+
+- **Overview**: tiles for online players, all players, whitelist and bans; tabs for Alle, Online, Whitelist, Operatoren, Gebannt and Gebannte IPs; search by name or UUID and sorting; every player is a card with head, name and status
+- **Player detail**: health, hunger and XP as hearts, drumsticks and a bar (live while the player is online, otherwise from the player file the server saved last), game mode and dimension, statistics, and the player's chat from the server logs with a search
+- **Actions grouped**: Operator and Whitelist as switches, kick, ban, unban and IP ban (with a question first), game mode buttons, heal, feed, send a private message, teleport, and the pranks
+- **Banned IPs** can be listed and unbanned
+- Rights and bans also work for players who are offline; everything else needs the player online
+
 ### Info cards in every Discord channel
 
 - **Every channel gets its own card** that says what it is for: Willkommen (greeting with links to all channels and the address), Regeln (your rules, one per line, with sensible defaults), Befehle (all commands, so nobody has to guess `/hilfe`), Serveradresse, Updates, Server-Status and Minecraft-Chat

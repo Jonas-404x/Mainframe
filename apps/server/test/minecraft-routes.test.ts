@@ -435,6 +435,73 @@ describe('Minecraft Spieler', () => {
     expect(res.statusCode).toBe(409);
   });
 
+  it('Zustand live per RCON, offline aus der Spielerdatei', async () => {
+    const { app, cookie, compose } = await setup();
+    write('usercache.json', JSON.stringify([{ name: 'Steve', uuid: STEVE }, { name: 'Alex', uuid: ALEX }]));
+    const answers: Record<string, string> = {
+      Health: 'Steve has the following entity data: 15.0f',
+      foodLevel: 'Steve has the following entity data: 18',
+      foodSaturationLevel: 'Steve has the following entity data: 2.5f',
+      XpLevel: 'Steve has the following entity data: 7',
+      XpP: 'Steve has the following entity data: 0.25f',
+      playerGameType: 'Steve has the following entity data: 1',
+      Dimension: 'Steve has the following entity data: "minecraft:the_nether"',
+    };
+    compose.execFn = (args) => (args[1] === 'list uuids' ? `There are 1 of a max of 20 players online: Steve (${STEVE})` : answers[args[1]!.split(' ').at(-1)!] ?? '');
+    const live = await app.inject({ method: 'GET', url: `/api/minecraft/players/${STEVE}/vitals`, headers: { cookie } });
+    expect(live.json()).toEqual({ live: true, health: 15, food: 18, saturation: 2.5, xpLevel: 7, xpProgress: 0.25, gameMode: 'creative', dimension: 'minecraft:the_nether' });
+    // Alex ist offline: kleine NBT-Datei mit Health und foodLevel, gzip wie im Spiel.
+    const tag = (type: number, name: string, payload: Buffer) => {
+      const n = Buffer.from(name, 'utf8');
+      const len = Buffer.alloc(2);
+      len.writeUInt16BE(n.length);
+      return Buffer.concat([Buffer.from([type]), len, n, payload]);
+    };
+    const float = (v: number) => { const b = Buffer.alloc(4); b.writeFloatBE(v); return b; };
+    const int = (v: number) => { const b = Buffer.alloc(4); b.writeInt32BE(v); return b; };
+    const nbt = tag(10, '', Buffer.concat([tag(5, 'Health', float(9)), tag(3, 'foodLevel', int(4)), tag(3, 'playerGameType', int(0)), Buffer.from([0])]));
+    const { gzipSync } = await import('node:zlib');
+    fs.mkdirSync(path.join(dataDir(), 'world', 'playerdata'), { recursive: true });
+    fs.writeFileSync(path.join(dataDir(), 'world', 'playerdata', `${ALEX}.dat`), gzipSync(nbt));
+    const off = await app.inject({ method: 'GET', url: `/api/minecraft/players/${ALEX}/vitals`, headers: { cookie } });
+    expect(off.json()).toMatchObject({ live: false, health: 9, food: 4, gameMode: 'survival', xpLevel: null });
+    fs.writeFileSync(path.join(dataDir(), 'world', 'playerdata', `${ALEX}.dat`), 'kaputt');
+    expect((await app.inject({ method: 'GET', url: `/api/minecraft/players/${ALEX}/vitals`, headers: { cookie } })).statusCode).toBe(422);
+    expect((await app.inject({ method: 'GET', url: '/api/minecraft/players/853c80ef-3c37-49fd-aa49-000000000000/vitals', headers: { cookie } })).statusCode).toBe(404);
+  });
+
+  it('zeigt den Chat eines Spielers aus den Logs', async () => {
+    const { app, cookie, compose } = await setup();
+    compose.execFn = online;
+    write('usercache.json', JSON.stringify([{ name: 'Steve', uuid: STEVE }]));
+    const { gzipSync } = await import('node:zlib');
+    fs.mkdirSync(path.join(dataDir(), 'logs'), { recursive: true });
+    fs.writeFileSync(path.join(dataDir(), 'logs', '2026-11-28-1.log.gz'), gzipSync('[10:00:00] [Server thread/INFO]: <Steve> alt\n[10:00:01] [Server thread/INFO]: <Alex> nicht meins\n'));
+    write('logs/latest.log', '[11:00:00] [Server thread/INFO]: [Not Secure] <Steve> neu\n[11:00:01] [Server thread/INFO]: Steve joined the game\n');
+    const res = await app.inject({ method: 'GET', url: `/api/minecraft/players/${STEVE}/chat`, headers: { cookie } });
+    const lines = res.json() as { at: string | null; text: string }[];
+    expect(lines.map((l) => l.text)).toEqual(['alt', 'neu']);
+    expect(lines[0]!.at).toContain('2026-11-28');
+  });
+
+  it('gebannte IPs lesen und entbannen, Spielmodus und Nachricht', async () => {
+    const { app, cookie, compose } = await setup();
+    compose.execFn = online;
+    write('usercache.json', JSON.stringify([{ name: 'Steve', uuid: STEVE }]));
+    write('banned-ips.json', JSON.stringify([{ ip: '192.168.1.50', created: '2026-11-28 10:00:00 +0100', source: 'Server', expires: 'forever', reason: 'Spam' }, { ip: 'kein; befehl' }]));
+    const ips = await app.inject({ method: 'GET', url: '/api/minecraft/banned-ips', headers: { cookie } });
+    expect(ips.json()).toEqual([{ ip: '192.168.1.50', created: '2026-11-28 10:00:00 +0100', reason: 'Spam' }]);
+    expect((await app.inject({ method: 'POST', url: '/api/minecraft/banned-ips/pardon', headers: { cookie }, payload: { ip: '192.168.1.50' } })).statusCode).toBe(200);
+    expect(compose.calls.at(-1)).toContain('pardon-ip 192.168.1.50');
+    expect((await app.inject({ method: 'POST', url: '/api/minecraft/banned-ips/pardon', headers: { cookie }, payload: { ip: '1.2.3.4; op @a' } })).statusCode).toBe(400);
+    const act = (payload: object) => app.inject({ method: 'POST', url: '/api/minecraft/players/Steve/action', headers: { cookie }, payload });
+    expect((await act({ action: 'creative', uuid: STEVE })).statusCode).toBe(200);
+    expect(compose.calls.at(-1)).toContain('gamemode creative Steve');
+    expect((await act({ action: 'message', uuid: STEVE, target: 'Hallo "du"' })).statusCode).toBe(200);
+    expect(compose.calls.at(-1)).toContain('tellraw Steve');
+    expect((await act({ action: 'message', uuid: STEVE, target: '   ' })).statusCode).toBe(400);
+  });
+
   it('Skin: 404 für Offline-Spieler, 400 für Unsinn', async () => {
     const { app, cookie } = await setup();
     expect((await app.inject({ method: 'GET', url: '/api/minecraft/skins/5627dd98-e6be-3c21-b8a8-e92344183641', headers: { cookie } })).statusCode).toBe(404);

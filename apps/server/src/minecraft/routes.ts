@@ -7,11 +7,13 @@ import { lanSubnet } from '../network/scanner.ts';
 import { createMinecraftPrepare, fetchReleases, MINECRAFT_ID } from './logic.ts';
 import { deleteMod, listMods, saveMod } from './mods.ts';
 import fs from 'node:fs/promises';
-import { atomicWrite, readRegular } from './files.ts';
+import { atomicWrite, readInside, readRegular } from './files.ts';
 import { GAME_RULES, isPng64, parseGameRule, parseList, parseProperties, parseTps, updateProperties, validateGameRule, validateProperties, EDITABLE_PROPERTIES } from './props.ts';
 import { archiveWorld, listWorlds } from './worlds.ts';
-import { actionCommands, commandFailed, createSkinCache, isPlayerName, isUuid, listPlayers, parseListUuids, PLAYER_ACTIONS, readStats, safeLevelName } from './players.ts';
-import type { MinecraftPlayerAction, MinecraftPlayers } from '@mainframe/shared';
+import { actionCommands, commandFailed, createSkinCache, isPlayerName, isUuid, listPlayers, OFFLINE_ACTIONS, parseListUuids, PLAYER_ACTIONS, readStats, safeLevelName } from './players.ts';
+import { isIp, liveVitals, readBannedIps, readChat } from './player-info.ts';
+import { playerVitals, readNbt } from './nbt.ts';
+import type { MinecraftBannedIp, MinecraftChatLine, MinecraftPlayerAction, MinecraftPlayers, MinecraftPlayerVitals } from '@mainframe/shared';
 import { USER_AGENT } from './logic.ts';
 
 export interface MinecraftDeps {
@@ -301,6 +303,52 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
       return stats;
     });
 
+    // Spieler über die UUID finden (Name kann sich ändern).
+    const knownPlayer = async (uuid: string) => {
+      if (!isUuid(uuid)) throw new MainframeError('invalid_input', 'Ungültige Spieler-ID.', 400);
+      const me = await installedApp();
+      const list = me.state === 'running' ? await rcon('list uuids') : null;
+      const players = await listPlayers(dataDir(), await levelName(), list === null ? null : parseListUuids(list));
+      const p = players.find((x) => x.uuid === uuid.toLowerCase());
+      if (!p) throw new MainframeError('not_found', 'Diesen Spieler kennt der Server nicht.', 404);
+      return p;
+    };
+
+    app.get<{ Params: { uuid: string } }>('/api/minecraft/players/:uuid/vitals', async (req): Promise<MinecraftPlayerVitals> => {
+      const p = await knownPlayer(req.params.uuid);
+      if (p.online) return liveVitals(p.name, rcon);
+      // Offline: Stand beim letzten Speichern aus playerdata/<uuid>.dat.
+      const buf = await readInside(dataDir(), [await levelName(), 'playerdata', `${p.uuid}.dat`], 4 * 1024 * 1024).catch(() => null);
+      if (!buf) throw new MainframeError('not_found', 'Für diesen Spieler gibt es noch keine Spielerdatei.', 404);
+      try {
+        return { live: false, ...playerVitals(readNbt(buf)) };
+      } catch {
+        throw new MainframeError('unreadable', 'Die Spielerdatei lässt sich nicht lesen.', 422);
+      }
+    });
+
+    app.get<{ Params: { uuid: string } }>('/api/minecraft/players/:uuid/chat', async (req): Promise<MinecraftChatLine[]> => {
+      const p = await knownPlayer(req.params.uuid);
+      return readChat(dataDir(), p.name);
+    });
+
+    app.get('/api/minecraft/banned-ips', async (): Promise<MinecraftBannedIp[]> => {
+      await installedApp();
+      return readBannedIps(dataDir());
+    });
+
+    app.post<{ Body: { ip?: unknown } | undefined }>('/api/minecraft/banned-ips/pardon', async (req) => {
+      const ip = req.body?.ip;
+      if (!isIp(ip)) throw new MainframeError('invalid_input', 'Das ist keine IP-Adresse.', 400);
+      const me = await installedApp();
+      if (me.state !== 'running') throw new MainframeError('not_running', 'Das geht nur, während der Server läuft.', 409);
+      const out = await rcon(`pardon-ip ${ip}`);
+      if (out === null) throw new MainframeError('not_ready', 'Der Server hat nicht geantwortet. Versuch es gleich nochmal.', 409);
+      if (commandFailed(out)) throw new MainframeError('command_failed', `Minecraft sagt: ${out.trim().slice(0, 200)}`, 409);
+      app.events?.add('info', 'Minecraft: IP entbannt');
+      return { ok: true };
+    });
+
     app.get<{ Params: { uuid: string } }>('/api/minecraft/skins/:uuid', async (req, reply) => {
       const png = await skin(req.params.uuid);
       if (!png) throw new MainframeError('not_found', 'Kein Skin gefunden.', 404);
@@ -319,8 +367,8 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
       if (me.state !== 'running') throw new MainframeError('not_running', 'Das geht nur, während der Server läuft.', 409);
       const list = await rcon('list uuids');
       if (list === null) throw new MainframeError('not_ready', 'Der Server startet noch. Versuch es gleich nochmal.', 409);
-      // Streiche und Teleport nur bei Spielern, die gerade da sind.
-      const needsOnline = !['op', 'deop', 'whitelist-add', 'whitelist-remove', 'ban', 'pardon'].includes(action as string);
+      // Spielmodus, Heilen, Streiche usw. nur bei Spielern, die gerade da sind.
+      const needsOnline = !OFFLINE_ACTIONS.includes(action as MinecraftPlayerAction);
       const online = parseListUuids(list).map((p) => p.name.toLowerCase());
       if (needsOnline && !online.includes(name.toLowerCase())) throw new MainframeError('not_online', `${name} ist gerade nicht online.`, 409);
       if (action === 'tp' && !online.includes(target!.toLowerCase())) throw new MainframeError('not_online', `${target} ist gerade nicht online.`, 409);
@@ -338,7 +386,7 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
         if (commandFailed(out)) throw new MainframeError('command_failed', `Minecraft sagt: ${out.trim().slice(0, 200)}`, 409);
         outputs.push(out.trim());
       }
-      app.events?.add('info', `Minecraft: ${action} ${name}${target && isPlayerName(target) ? ` → ${target}` : ''}`);
+      app.events?.add('info', `Minecraft: ${action} ${name}${action === 'tp' && target && isPlayerName(target) ? ` → ${target}` : ''}`);
       return { output: outputs.join('\n') };
     });
   };
