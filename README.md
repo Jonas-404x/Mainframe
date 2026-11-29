@@ -42,6 +42,10 @@ Node 24 + TypeScript, Fastify, React, Docker Compose. Every service runs in its 
 6. **Notifications and backups**: push via ntfy and Discord, automatic backups
 7. **Discord bot**, 8. **more apps**, 9. **Claude on the server** (assistant inside Mainframe), 10. **AI farm** (agents that work on projects on their own)
 
+## Install on a server
+
+On Ubuntu Server 24.04: clone to `/opt/mainframe` and run `sudo bash scripts/linux/setup-server.sh`. Details in [docs/server-setup.md](docs/server-setup.md).
+
 ## Development
 
 Requires **Node 24** and **Docker Desktop** (on Windows with WSL 2: run `wsl --install` once as admin and restart).

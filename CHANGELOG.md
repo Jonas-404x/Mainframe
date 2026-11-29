@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Server setup script (server move, part 2)
+
+- **One command sets up a fresh Ubuntu Server 24.04**: `sudo bash scripts/linux/setup-server.sh --hdd-uuid <UUID>` grows the root volume, turns SSH to key-only (only if you already have a key), installs Docker, Node 24 and Tailscale, mounts the NTFS disk (never formats it) with USB power saving off, prepares Samba and installs Mainframe as a service on port 80
+- **Safe to run again**: every step checks first; a second run changes nothing. Running it again also updates Mainframe
+- Server monitor (`--with-monitor`) and firewall (`--with-firewall`) only when you ask for them. See `docs/server-setup.md`
+
 ### Network share (server move, part 1)
 
 - **The server's disk in the Windows Explorer**: Settings › Netzwerk › Netzwerkfreigabe shares one folder, `/mnt/hdd/Mainframe`, as `\\<server>\Mainframe`. Your other folders on the disk stay invisible
