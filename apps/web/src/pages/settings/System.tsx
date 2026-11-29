@@ -6,7 +6,8 @@ import { useLive } from '../../api/live.tsx';
 import { usePrefs } from '../../api/prefs.tsx';
 import { dateTime, uptime } from '../../format.ts';
 import { MonitorKeyRow } from './MonitorKeyRow.tsx';
-import { Group, Row, SERVER_ONLY, useSettings } from './Row.tsx';
+import { PowerGroup } from './PowerGroup.tsx';
+import { Group, Row, useSettings } from './Row.tsx';
 
 const LEVEL_ICON = { info: Info, warn: AlertTriangle, error: XCircle };
 const LEVEL_NAME = { info: 'Info', warn: 'Warnung', error: 'Fehler' };
@@ -22,8 +23,6 @@ export function System() {
       .catch(() => setEvents([]));
   }, []);
   useLive('event', useCallback((m) => setEvents((e) => [m.data, ...(e ?? [])].slice(0, 500)), []));
-
-  const power = info?.isServer ? 'Kommt mit dem Server-Umzug' : SERVER_ONLY;
 
   return (
     <div className="stack-l">
@@ -57,19 +56,9 @@ export function System() {
         )}
       </Group>
 
-      <Group title="Gerät">
+      <PowerGroup>
         <MonitorKeyRow />
-        <Row label="Neu starten" hint="Startet den ganzen Server neu." disabledReason={power}>
-          <button type="button" className="button" disabled>
-            Neu starten
-          </button>
-        </Row>
-        <Row label="Herunterfahren" hint="Schaltet den Server aus. Einschalten dann per Wake-on-LAN." disabledReason={power}>
-          <button type="button" className="button button-destructive" disabled>
-            Herunterfahren
-          </button>
-        </Row>
-      </Group>
+      </PowerGroup>
     </div>
   );
 }
