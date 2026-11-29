@@ -52,7 +52,12 @@ const fakeFetch = (async (url: string | URL) => {
 
 let dataRoot: string;
 beforeEach(() => { dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-mc-')); });
-afterEach(() => fs.rmSync(dataRoot, { recursive: true, force: true }));
+// Jede App hat Timer (Insights, Hub): ohne close() stauen sie sich und spätere Tests laufen in den Timeout.
+const openApps: { close(): Promise<unknown> }[] = [];
+afterEach(async () => {
+  await Promise.all(openApps.splice(0).map((a) => a.close().catch(() => {})));
+  fs.rmSync(dataRoot, { recursive: true, force: true });
+});
 
 async function setup(opts: { install?: Record<string, unknown> | null } = {}) {
   const compose = new FakeCompose();
@@ -66,6 +71,7 @@ async function setup(opts: { install?: Record<string, unknown> | null } = {}) {
   });
   const plugin = registerMinecraft(engine, { fetchImpl: fakeFetch, lanAddress: () => '192.168.1.20' });
   const app = await buildApp(testDeps({ config: testConfig({ dataRoot }), engine, plugins: [plugin] }));
+  openApps.push(app);
   const cookie = await setupAndLogin(app);
   if (opts.install !== null) await engine.install('minecraft', opts.install ?? { eula: true });
   return { app, cookie, compose, state, engine };
