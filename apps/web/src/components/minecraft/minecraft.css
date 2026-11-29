@@ -493,6 +493,9 @@ a.mc-nav-item:active {
   flex-direction: column;
   min-width: 0;
 }
+.mc-motd-center {
+  text-align: center;
+}
 .mc-motd-line {
   white-space: pre;
   overflow: hidden;
@@ -1206,4 +1209,12 @@ a.mc-nav-item:active {
   font-weight: 600;
   overflow-wrap: anywhere;
   user-select: all;
+}
+
+/* Ausrichtung und Farbcodes in einer Zeile */
+.mc-motd-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
 }
