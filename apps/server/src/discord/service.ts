@@ -3,7 +3,7 @@ import type { AppEngine } from '../apps/engine.ts';
 import { readRegular } from '../minecraft/files.ts';
 import { MINECRAFT_ID } from '../minecraft/logic.ts';
 import { parseList, parseProperties } from '../minecraft/props.ts';
-import { parseListUuids } from '../minecraft/players.ts';
+import { parseListUuids, parsePlayerFile } from '../minecraft/players.ts';
 import { createDiscordBridge, type DiscordBridge, type DiscordConfig } from './bridge.ts';
 import { discordTellraw, motdToAnsi, parseMcLine, type McEvent } from './mclog.ts';
 import type { DiscordConfigStore, DiscordEvents } from './settings.ts';
@@ -42,6 +42,7 @@ const TOGGLE: Record<McEvent['type'], keyof DiscordEvents> = {
 
 const MAX_ICON = 256 * 1024;
 const MAX_PROPS = 1024 * 1024;
+const MAX_CACHE = 4 * 1024 * 1024;
 
 export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
   const make = deps.createBridge ?? createDiscordBridge;
@@ -76,19 +77,51 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
       return null;
     }
   };
+
+  // Name → UUID der Spieler. Der Kopf in Discord kommt über die UUID: über den Namen liefert der Bilderdienst oft nur Steve.
+  const uuids = new Map<string, string>();
+  async function uuidOf(name: string): Promise<string | undefined> {
+    const hit = uuids.get(name);
+    if (hit) return hit;
+    // Neu beigetreten, aber noch nicht in „list“: der Server schreibt die usercache.json beim Einloggen.
+    const dir = deps.engine.appDataDir(MINECRAFT_ID);
+    const buf = await readRegular(path.join(dir, 'usercache.json'), MAX_CACHE).catch(() => null);
+    const found = buf ? parsePlayerFile(buf.toString('utf8')).find((p) => p.name === name)?.uuid : undefined;
+    if (found) {
+      if (uuids.size > 1000) uuids.clear();
+      uuids.set(name, found);
+    }
+    return found;
+  }
   // Fehler beim Senden nur loggen: Discord darf Minecraft nie aufhalten.
-  const send = (p: Promise<void> | undefined) => void p?.catch(() => log('Discord: Senden fehlgeschlagen'));
+  // Ausgehende Nachrichten in Reihenfolge: das Nachschlagen der UUID darf Chatzeilen nicht vertauschen.
+  let outbox: Promise<void> = Promise.resolve();
+  const post = (b: DiscordBridge, player: string | undefined, fn: (uuid: string | undefined) => Promise<void>) => {
+    const at = gen;
+    outbox = outbox.then(async () => {
+      const uuid = player ? await uuidOf(player).catch(() => undefined) : undefined;
+      if (at !== gen || bridge !== b) return;
+      await fn(uuid);
+    }).catch(() => log('Discord: Senden fehlgeschlagen'));
+  };
+  const withUuid = (uuid: string | undefined) => (uuid ? { uuid } : {});
 
   const onLine = (line: string) => {
     const e = parseMcLine(line, online);
-    if (!e || !bridge || state !== 'connected') return;
+    const b = bridge;
+    if (!e || !b || state !== 'connected') return;
     if (e.type === 'join') online.add(e.player);
     if (e.type === 'leave') online.delete(e.player);
     if (e.type === 'join' || e.type === 'leave' || e.type === 'stop') void serial(pushStatus).catch(() => log('Discord: Status ging nicht'));
     if (!deps.config.get().events[TOGGLE[e.type]]) return;
-    if (e.type === 'chat') send(bridge.postChat({ player: e.player, text: e.text }));
-    else if (e.type === 'death') send(bridge.postEvent({ kind: 'death', player: e.player, text: e.text }));
-    else send(bridge.postEvent({ kind: e.type, player: 'player' in e ? e.player : undefined, text: EVENT_TEXT[e.type](e) }));
+    if (e.type === 'chat') post(b, e.player, (uuid) => b.postChat({ player: e.player, text: e.text, ...withUuid(uuid) }));
+    else if (e.type === 'death') post(b, e.player, (uuid) => b.postEvent({ kind: 'death', player: e.player, text: e.text, ...withUuid(uuid) }));
+    else {
+      const player = 'player' in e ? e.player : undefined;
+      const text = EVENT_TEXT[e.type](e);
+      const kind = e.type;
+      post(b, player, (uuid) => b.postEvent({ kind, player, text, ...withUuid(uuid) }));
+    }
   };
 
   const unfollowLogs = () => {
@@ -103,7 +136,9 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
     const running = app?.state === 'running';
     const listOut = running ? await rcon('list uuids') : null;
     const counts = listOut ? parseList(listOut) : null;
-    const names = listOut ? parseListUuids(listOut).map((p) => p.name) : [];
+    const listed = listOut ? parseListUuids(listOut) : [];
+    const names = listed.map((p) => p.name);
+    for (const p of listed) uuids.set(p.name, p.uuid);
     online.clear();
     for (const n of names) online.add(n);
     const isOnline = running && counts !== null;

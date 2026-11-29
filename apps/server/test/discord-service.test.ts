@@ -71,7 +71,8 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-const flush = () => new Promise((r) => setTimeout(r, 0));
+// Senden läuft über eine Warteschlange mit Datei-Lesen (usercache): kurz warten statt nur einen Tick.
+const flush = () => new Promise((r) => setTimeout(r, 30));
 
 describe('Discord-Dienst', () => {
   it('bleibt aus, bis alles eingetragen und eingeschaltet ist', async () => {
@@ -103,9 +104,33 @@ describe('Discord-Dienst', () => {
     e.line('[19:22:02] [Server thread/INFO]: Steve was slain by Zombie');
     e.line('[19:22:03] [Server thread/INFO]: Alex joined the game');
     await flush();
-    expect(b.sent).toContainEqual({ kind: 'chat', data: { player: 'Steve', text: 'hallo' } });
-    expect(b.sent).toContainEqual({ kind: 'event', data: { kind: 'death', player: 'Steve', text: 'Steve was slain by Zombie' } });
+    expect(b.sent).toContainEqual({ kind: 'chat', data: { player: 'Steve', uuid: STEVE, text: 'hallo' } });
+    expect(b.sent).toContainEqual({ kind: 'event', data: { kind: 'death', player: 'Steve', uuid: STEVE, text: 'Steve was slain by Zombie' } });
     expect(b.sent).toContainEqual({ kind: 'event', data: { kind: 'join', player: 'Alex', text: 'Alex ist beigetreten' } });
+  });
+
+  it('findet die UUID neuer Spieler in der usercache.json und hält die Reihenfolge', async () => {
+    const ALEX = 'a69f5d23-4bd0-4db8-a416-d50d6f82baa2';
+    fs.writeFileSync(path.join(dir, 'mc', 'usercache.json'), JSON.stringify([{ name: 'Alex', uuid: ALEX, expiresOn: 'x' }]));
+    const config = createDiscordConfig(db);
+    config.update({ enabled: true, ...IDS });
+    config.setToken(TOKEN);
+    const e = fakeEngine({ running: true });
+    const b = fakeBridge();
+    const svc = createDiscordService({ engine: e.engine, config, createBridge: b.create });
+    await svc.restart();
+    e.line('[19:22:03] [Server thread/INFO]: Alex joined the game');
+    e.line('[19:22:04] [Server thread/INFO]: <Alex> eins');
+    e.line('[19:22:05] [Server thread/INFO]: <Steve> zwei');
+    e.line('[19:22:06] [Server thread/INFO]: <Bob> drei');
+    await flush();
+    const out = b.sent.filter((x) => x.kind !== 'stop').map((x) => x.data);
+    expect(out).toEqual([
+      { kind: 'join', player: 'Alex', uuid: ALEX, text: 'Alex ist beigetreten' },
+      { player: 'Alex', uuid: ALEX, text: 'eins' },
+      { player: 'Steve', uuid: STEVE, text: 'zwei' },
+      { player: 'Bob', text: 'drei' },
+    ]);
   });
 
   it('schickt nur die Nachrichten, die eingeschaltet sind', async () => {

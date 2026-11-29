@@ -59,11 +59,15 @@ export function statusEmbed(s: StatusView, botAvatar?: string, now = Date.now())
   };
 }
 
-/** Kopf des Spielers als kleines Bild. Discord lädt es selbst, der Browser nie. */
-export const headUrl = (player: string) => `https://mc-heads.net/avatar/${encodeURIComponent(player)}/64`;
+const UUID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 
-export function eventEmbed(e: { kind: EventKind; player?: string; text: string }, botAvatar?: string) {
-  const icon = e.player ? headUrl(e.player) : botAvatar;
+/** Kopf des Spielers als kleines Bild. Discord lädt es selbst, der Browser nie.
+ * Mit UUID: über den Namen liefert mc-heads oft nur Steve. */
+export const headUrl = (player: string, uuid?: string) =>
+  `https://mc-heads.net/avatar/${uuid && UUID.test(uuid) ? uuid.replace(/-/g, '').toLowerCase() : encodeURIComponent(player)}/64`;
+
+export function eventEmbed(e: { kind: EventKind; player?: string; uuid?: string; text: string }, botAvatar?: string) {
+  const icon = e.player ? headUrl(e.player, e.uuid) : botAvatar;
   return {
     color: EVENT_COLOR[e.kind],
     author: { name: cut(`${EVENT_EMOJI[e.kind] ?? ''}${oneLine(e.text)}`, 256), ...(icon ? { icon_url: icon } : {}) },

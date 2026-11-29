@@ -136,6 +136,16 @@ describe('Discord bridge', () => {
     expect(payload.avatarURL).toBe('https://mc-heads.net/avatar/Player%2FExample/64');
     await bridge.postChat({ player: 'Player_Example', text: '  ' });
     expect(webhook.send).toHaveBeenCalledTimes(1);
+    // Mit UUID: Kopf über die UUID, sonst liefert mc-heads oft Steve.
+    await bridge.postChat({ player: 'Player_Example', uuid: 'A69F5D23-4BD0-4DB8-A416-D50D6F82BAA2', text: 'hi' });
+    expect(webhook.send.mock.calls[1][0].avatarURL).toBe('https://mc-heads.net/avatar/a69f5d234bd04db8a416d50d6f82baa2/64');
+    await bridge.postChat({ player: 'Player_Example', uuid: '../x', text: 'hi' });
+    expect(webhook.send.mock.calls[2][0].avatarURL).toBe('https://mc-heads.net/avatar/Player_Example/64');
+  });
+  it('uses the uuid for event heads', async () => {
+    await bridge.start();
+    await bridge.postEvent({ kind: 'join', player: 'Player_Example', uuid: 'a69f5d23-4bd0-4db8-a416-d50d6f82baa2', text: 'x' });
+    expect(chatChannel.send.mock.calls[0][0].embeds[0].author.icon_url).toBe('https://mc-heads.net/avatar/a69f5d234bd04db8a416d50d6f82baa2/64');
   });
   it('forwards only human text in the configured guild and channel', async () => {
     await bridge.start();
