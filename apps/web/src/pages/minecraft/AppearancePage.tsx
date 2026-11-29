@@ -2,8 +2,10 @@ import { ImagePlus, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { api, errorText } from '../../api/client.ts';
 import {
-  fromEditor, MOTD_COLORS, MOTD_FORMATS, MOTD_TEMPLATES, renderMotd, ServerListPreview, toEditor, visibleLength,
+  centerMotd, fromEditor, isCentered, MOTD_COLORS, MOTD_FORMATS, MOTD_TEMPLATES, MOTD_WIDTH, motdLineWidth, renderMotd, ServerListPreview,
+  toEditor, uncenterMotd, visibleLength,
 } from '../../components/minecraft/motd.tsx';
+import { Choice } from '../settings/Row.tsx';
 import { useMinecraft } from './context.ts';
 
 const MAX_LINE = 120;
@@ -25,8 +27,9 @@ export async function resizeIcon(file: Blob): Promise<Blob> {
 
 export function AppearancePage() {
   const { icon, reloadIcon, reloadStatus } = useMinecraft();
-  const [saved, setSaved] = useState<string | null>(null);
+  const [saved, setSaved] = useState<{ text: string; center: boolean } | null>(null);
   const [text, setText] = useState<string | null>(null);
+  const [center, setCenter] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -34,9 +37,13 @@ export function AppearancePage() {
   useEffect(() => {
     api<{ values: Record<string, string> }>('/api/minecraft/properties').then(
       (r) => {
-        const v = toEditor(r.values.motd ?? 'A Minecraft Server');
-        setSaved(v);
+        const raw = r.values.motd ?? 'A Minecraft Server';
+        // Zentriert gespeichert: im Editor ohne die Leerzeichen davor, die setzt Mainframe beim Speichern neu.
+        const c = isCentered(raw);
+        const v = toEditor(c ? uncenterMotd(raw) : raw);
+        setSaved({ text: v, center: c });
         setText(v);
+        setCenter(c);
       },
       (e) => setMsg({ text: errorText(e), ok: false }),
     );
@@ -44,7 +51,10 @@ export function AppearancePage() {
 
   const lines = (text ?? '').split('\n');
   const tooLong = lines.length > 2 || lines.some((l) => visibleLength(l) > MAX_LINE);
-  const dirty = text !== null && text !== saved;
+  const dirty = text !== null && saved !== null && (text !== saved.text || center !== saved.center);
+  const final = center ? centerMotd(fromEditor(text ?? '')) : fromEditor(text ?? '');
+  // Breiter als die Serverliste: Minecraft schneidet den Rest ab.
+  const tooWide = lines.some((l) => motdLineWidth(fromEditor(l)) > MOTD_WIDTH);
 
   function insert(code: string) {
     const el = area.current;
@@ -64,8 +74,8 @@ export function AppearancePage() {
     setBusy(true);
     setMsg(null);
     try {
-      await api('/api/minecraft/properties', { method: 'PUT', body: JSON.stringify({ motd: fromEditor(text) }) });
-      setSaved(text);
+      await api('/api/minecraft/properties', { method: 'PUT', body: JSON.stringify({ motd: final }) });
+      setSaved({ text, center });
       setMsg({ text: 'Gespeichert. Wirkt nach einem Neustart.', ok: true });
       reloadStatus();
     } catch (err) {
@@ -82,7 +92,14 @@ export function AppearancePage() {
           <h2 id="mc-motd-title">Beschreibung</h2>
           <p className="hint">Steht in der Serverliste unter dem Namen. Zwei Zeilen, je bis zu {MAX_LINE} Zeichen.</p>
         </div>
-        <ServerListPreview motd={fromEditor(text ?? '')} icon={icon} />
+        <ServerListPreview motd={final} icon={icon} center={center} />
+        <div className="mc-motd-tools">
+          <Choice
+            label="Ausrichtung"
+            value={center ? 'center' : 'left'}
+            options={[{ value: 'left', label: 'Linksbündig' }, { value: 'center', label: 'Zentriert' }]}
+            onChange={(v) => setCenter(v === 'center')}
+          />
         <div className="mc-codes" role="toolbar" aria-label="Farben und Schrift">
           {MOTD_COLORS.map(([c, name, hex]) => (
             <button key={c} type="button" className="mc-code mc-code-color" style={{ background: hex }} title={`${name} (&${c})`} aria-label={name} onClick={() => insert(`&${c}`)} />
@@ -93,6 +110,7 @@ export function AppearancePage() {
               {c === 'r' ? '↺' : 'A'}
             </button>
           ))}
+        </div>
         </div>
         <textarea
           ref={area}
@@ -106,12 +124,16 @@ export function AppearancePage() {
             aria-label="Beschreibung"
           />
         <div className="mc-motd-foot">
-          <span className={tooLong ? 'small error' : 'hint'}>
-            {tooLong ? 'Höchstens zwei Zeilen mit je 120 Zeichen.' : `&-Codes färben den Text · ${lines.map((l) => `${visibleLength(l)}/${MAX_LINE}`).join(', ')}`}
+          <span className={tooLong || tooWide ? 'small error' : 'hint'}>
+            {tooLong
+              ? 'Höchstens zwei Zeilen mit je 120 Zeichen.'
+              : tooWide
+                ? 'Eine Zeile ist breiter als die Serverliste. Minecraft schneidet den Rest ab.'
+                : `&-Codes färben den Text · ${lines.map((l) => `${visibleLength(l)}/${MAX_LINE}`).join(', ')}`}
           </span>
           <div className="toolbar">
             {dirty && (
-              <button type="button" className="button" onClick={() => setText(saved)} disabled={busy}>
+              <button type="button" className="button" onClick={() => { setText(saved!.text); setCenter(saved!.center); }} disabled={busy}>
                 Verwerfen
               </button>
             )}
@@ -131,7 +153,7 @@ export function AppearancePage() {
             {MOTD_TEMPLATES.map((t) => (
               <button key={t.name} type="button" className="mc-template" onClick={() => setText(t.text)} disabled={text === null || busy}>
                 <span className="mc-template-name">{t.name}</span>
-                <span className="mc-motd mc-motd-small">{renderMotd(fromEditor(t.text))}</span>
+                <span className="mc-motd mc-motd-small">{renderMotd(fromEditor(t.text), { center })}</span>
               </button>
             ))}
           </div>

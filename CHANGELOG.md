@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Centred server description
+
+- **Linksbündig or Zentriert** on the Aussehen page: centred lines get the right number of spaces in front, measured with Minecraft's own letter widths (bold letters count wider), like on big servers such as GommeHD
+- A saved centred description is recognised again; the editor shows it without the spaces
+- Note when a line is wider than the server list, because Minecraft cuts off the rest
+
 ### Fixes
 
 - **Info cards found channels with fancy names**: channel names in bold Unicode letters (like `𝗪𝗜𝗟𝗟𝗞𝗢𝗠𝗠𝗘𝗡`) are now recognised, so Willkommen, Regeln, Befehle, Serveradresse and Updates get their card
