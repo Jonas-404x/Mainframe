@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.ts';
 import type { ComposeRunner } from '../src/apps/compose-runner.ts';
@@ -352,6 +353,98 @@ describe('Minecraft Teil 2', () => {
     const { app, cookie } = await setup();
     const res = await app.inject({ method: 'POST', url: '/api/minecraft/world/new', headers: { cookie }, payload: { seed: 'x'.repeat(65) } });
     expect(res.statusCode).toBe(400);
+  });
+
+  // Kleines ZIP ohne Kompression, reicht für die Tests.
+  const zipOf = (files: Record<string, Buffer | string>) => {
+    const locals: Buffer[] = [];
+    const central: Buffer[] = [];
+    let offset = 0;
+    for (const [name, raw] of Object.entries(files)) {
+      const data = Buffer.from(raw);
+      const n = Buffer.from(name);
+      const crc = zlib.crc32(data);
+      const h = Buffer.alloc(30);
+      h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt32LE(crc, 14);
+      h.writeUInt32LE(data.length, 18); h.writeUInt32LE(data.length, 22); h.writeUInt16LE(n.length, 26);
+      locals.push(h, n, data);
+      const c = Buffer.alloc(46);
+      c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt32LE(crc, 16);
+      c.writeUInt32LE(data.length, 20); c.writeUInt32LE(data.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(offset, 42);
+      central.push(c, n);
+      offset += 30 + n.length + data.length;
+    }
+    const cd = Buffer.concat(central);
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(Object.keys(files).length, 8); end.writeUInt16LE(Object.keys(files).length, 10);
+    end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
+    return Buffer.concat([...locals, cd, end]);
+  };
+  const upload = (app: Awaited<ReturnType<typeof setup>>['app'], cookie: string, body: Buffer, file = 'Meine Welt.zip') =>
+    app.inject({ method: 'PUT', url: `/api/minecraft/worlds/upload?file=${encodeURIComponent(file)}`, headers: { cookie, 'content-type': 'application/zip' }, payload: body });
+
+  it('lädt eine Welt als ZIP hoch, legt sie als eigenen Ordner ab und löscht nichts', async () => {
+    const { app, cookie, compose } = await setup();
+    fs.mkdirSync(path.join(dataDir(), 'world'), { recursive: true });
+    fs.writeFileSync(path.join(dataDir(), 'world', 'level.dat'), 'aktiv');
+    fs.writeFileSync(propsPath(), 'level-name=world\n');
+    compose.calls = [];
+    const res = await upload(app, cookie, zipOf({ 'Meine Welt/level.dat': 'neu', 'Meine Welt/region/r.0.0.mca': 'x' }));
+    expect(res.statusCode).toBe(200);
+    expect(res.json().name).toBe('Meine-Welt');
+    expect(fs.readFileSync(path.join(dataDir(), 'Meine-Welt', 'level.dat'), 'utf8')).toBe('neu');
+    expect(fs.readFileSync(path.join(dataDir(), 'world', 'level.dat'), 'utf8')).toBe('aktiv');
+    // Hochladen startet nichts neu und lässt keine Reste liegen.
+    expect(compose.calls).toEqual([]);
+    expect(fs.readdirSync(dataDir()).filter((n) => n.startsWith('.'))).toEqual([]);
+    const worlds = (await app.inject({ method: 'GET', url: '/api/minecraft/worlds', headers: { cookie } })).json();
+    expect(worlds.old.map((w: { name: string }) => w.name)).toEqual(['Meine-Welt']);
+    // Gleicher Name nochmal: bekommt einen freien Namen, überschreibt nichts.
+    const again = await upload(app, cookie, zipOf({ 'level.dat': 'zwei' }));
+    expect(again.json().name).toBe('Meine-Welt-2');
+    expect(fs.readFileSync(path.join(dataDir(), 'Meine-Welt', 'level.dat'), 'utf8')).toBe('neu');
+  });
+
+  it('lehnt ein ZIP ohne Welt ab und räumt auf', async () => {
+    const { app, cookie } = await setup();
+    fs.mkdirSync(dataDir(), { recursive: true });
+    const res = await upload(app, cookie, zipOf({ 'readme.txt': 'hallo' }));
+    expect(res.statusCode).toBe(400);
+    expect(fs.readdirSync(dataDir()).filter((n) => n.startsWith('.'))).toEqual([]);
+    const bad = await upload(app, cookie, Buffer.from('kein zip'));
+    expect(bad.statusCode).toBe(400);
+    expect(fs.readdirSync(dataDir()).filter((n) => n.startsWith('.'))).toEqual([]);
+  });
+
+  it('Welt wechseln: setzt level-name, startet neu und behält beide Welten', async () => {
+    const { app, cookie, compose } = await setup();
+    for (const w of ['world', 'Insel']) {
+      fs.mkdirSync(path.join(dataDir(), w), { recursive: true });
+      fs.writeFileSync(path.join(dataDir(), w, 'level.dat'), w);
+    }
+    fs.writeFileSync(propsPath(), 'level-name=world\nmotd=hi\n');
+    compose.calls = [];
+    const res = await app.inject({ method: 'POST', url: '/api/minecraft/world/switch', headers: { cookie }, payload: { name: 'Insel' } });
+    expect(res.json()).toEqual({ started: true, current: 'Insel' });
+    expect(fs.readFileSync(propsPath(), 'utf8')).toBe('level-name=Insel\nmotd=hi\n');
+    expect(compose.calls).toEqual(['stop', 'start']);
+    expect(fs.existsSync(path.join(dataDir(), 'world', 'level.dat'))).toBe(true);
+    const worlds = (await app.inject({ method: 'GET', url: '/api/minecraft/worlds', headers: { cookie } })).json();
+    expect(worlds.current.name).toBe('Insel');
+    expect(worlds.old.map((w: { name: string }) => w.name)).toEqual(['world']);
+  });
+
+  it('Welt wechseln: lehnt fremde Namen und Ordner ohne level.dat ab', async () => {
+    const { app, cookie, compose } = await setup();
+    fs.mkdirSync(path.join(dataDir(), 'leer'), { recursive: true });
+    fs.writeFileSync(propsPath(), 'level-name=world\n');
+    compose.calls = [];
+    const post = (name: unknown) => app.inject({ method: 'POST', url: '/api/minecraft/world/switch', headers: { cookie }, payload: { name } });
+    expect((await post('../etc')).statusCode).toBe(400);
+    expect((await post('fehlt')).statusCode).toBe(404);
+    expect((await post('leer')).statusCode).toBe(400);
+    expect(compose.calls).toEqual([]);
+    expect(fs.readFileSync(propsPath(), 'utf8')).toBe('level-name=world\n');
   });
 });
 

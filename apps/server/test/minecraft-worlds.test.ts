@@ -48,8 +48,8 @@ describe('Welten', () => {
     await makeWorld('world');
     await fs.mkdir(path.join(dir, 'mods'));
     const list = await listWorlds(dir, 'world');
-    expect(list.current).toEqual({ name: 'world', size: 30 });
-    expect(list.old).toEqual([{ name: 'world-alt-2026-11-28-0905', size: 30 }]);
+    expect(list.current).toEqual({ name: 'world', size: 30, label: null });
+    expect(list.old).toEqual([{ name: 'world-alt-2026-11-28-0905', size: 30, label: null }]);
   });
 });
 
