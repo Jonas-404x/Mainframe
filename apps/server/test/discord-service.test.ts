@@ -132,7 +132,7 @@ describe('Discord-Dienst', () => {
     const svc = createDiscordService({ engine: fakeEngine({ running: true }).engine, config, createBridge: create });
     await svc.restart();
     expect(svc.state()).toMatchObject({ state: 'error' });
-    expect(svc.state().error).toContain('start failed');
+    expect(svc.state().error).toContain('Message Content Intent');
     await svc.tick();
     expect(starts).toBe(1);
   });

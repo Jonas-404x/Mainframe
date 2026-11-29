@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Discord bridge for Minecraft
+
+- **New "Discord" page** in the Minecraft panel: enter the bot token (stays on the server, never shown again) and the server and channel IDs, switch it on, see whether it is connected
+- **Status message** in your status channel, always the same pinned message that gets edited: online or offline, players, names, version
+- **Chat bridge**: Minecraft chat shows up in Discord with the player's name and head, Discord messages show up in the game with a blue **[Discord]** badge in front
+- **Events** in the chat channel: joins, leaves, deaths, advancements, server start and stop
+- The bridge module was written with ChatGPT against a fixed interface and reviewed here; nobody can ping `@everyone` through it
+
 ### Minecraft players
 
 - **New "Spieler" page** in the Minecraft panel: everyone who has ever joined, with their skin's head, badges (online, OP, whitelist, banned) and when they were last on. Mainframe fetches skins from Mojang itself, so your browser never talks to a third party

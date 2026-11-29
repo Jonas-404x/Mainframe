@@ -141,11 +141,12 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
       log('Discord: verbunden');
       await syncLogs();
       await pushStatus();
-    } catch (err) {
+    } catch {
       await b.stop().catch(() => {});
       state = 'error';
       failedAt = Date.now();
-      error = err instanceof Error ? err.message : 'Discord-Verbindung fehlgeschlagen.';
+      // Die Brücke meldet absichtlich keine Einzelheiten (kein Token im Log); hier steht, was man prüfen kann.
+      error = 'Discord-Verbindung ging nicht. Prüf den Token, den „Message Content Intent“ und die Rechte des Bots in beiden Kanälen.';
       log('Discord: Verbindung fehlgeschlagen');
     }
   }

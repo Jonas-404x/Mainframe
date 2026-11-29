@@ -17,6 +17,7 @@ import { OverviewPage } from './minecraft/OverviewPage.tsx';
 import { PropertiesPage } from './minecraft/PropertiesPage.tsx';
 import { SoftwarePage } from './minecraft/SoftwarePage.tsx';
 import { WorldsPage } from './minecraft/WorldsPage.tsx';
+import { DiscordPage } from './minecraft/DiscordPage.tsx';
 import { PlayersPage } from './minecraft/PlayersPage.tsx';
 import '../components/minecraft/minecraft.css';
 
@@ -47,7 +48,7 @@ export const MC_NAV: { group: string; items: NavItem[] }[] = [
     { path: 'aussehen', label: 'Aussehen', icon: Palette, page: AppearancePage },
     { path: 'eigenschaften', label: 'Eigenschaften', icon: SlidersHorizontal, page: PropertiesPage },
     { path: 'software', label: 'Software', icon: Server, page: SoftwarePage },
-    { path: 'discord', label: 'Discord', icon: MessageCircle },
+    { path: 'discord', label: 'Discord', icon: MessageCircle, page: DiscordPage },
   ] },
 ];
 
