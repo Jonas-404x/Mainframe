@@ -193,6 +193,28 @@ describe('Minecraft-Panel', () => {
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT' && c.path === '/api/minecraft/properties')?.body).toEqual({ 'max-players': '8', 'white-list': 'true' }));
   });
 
+  it('Eigenschaften: Papers -1 beim Pausieren sperrt das Speichern nicht', async () => {
+    const user = userEvent.setup();
+    const { calls } = renderPage([running], {
+      'GET /api/minecraft/properties': () => ({ json: { values: { 'pause-when-empty-seconds': '-1', 'white-list': 'false', 'max-players': '20' }, restartNeeded: false } }),
+    }, '/minecraft/eigenschaften');
+    const wl = await screen.findByRole('switch', { name: 'Whitelist' });
+    await waitFor(() => expect(screen.getByLabelText('Pausieren wenn leer')).toHaveValue(-1));
+    await user.click(wl);
+    await user.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'PUT' && c.path === '/api/minecraft/properties')?.body).toEqual({ 'white-list': 'true' }));
+  });
+
+  it('Spielregeln erscheinen, sobald RCON nach dem Start bereit ist', async () => {
+    let ready = false;
+    renderPage([running], {
+      'GET /api/minecraft/gamerules': () => (ready ? { json: { pvp: 'true' } } : { status: 409, json: { code: 'not_ready', message: 'startet noch' } }),
+    }, '/minecraft/eigenschaften');
+    expect(await screen.findByText(/Die Spielregeln erscheinen gleich/)).toBeInTheDocument();
+    ready = true;
+    expect(await screen.findByRole('switch', { name: 'PvP' }, { timeout: 5000 })).toHaveAttribute('aria-checked', 'true');
+  }, 10_000);
+
   it('Spielregeln wirken sofort per Schalter', async () => {
     const user = userEvent.setup();
     const { calls } = renderPage([running], {}, '/minecraft/eigenschaften');

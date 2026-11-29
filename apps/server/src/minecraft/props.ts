@@ -20,25 +20,63 @@ export function escapeValue(value: string): string {
   });
 }
 
-function propertyEntry(line: string): { key: string; separator: number } | null {
-  const start = line.search(/[^ \t\f]/);
-  if (start < 0 || line[start] === '#' || line[start] === '!') return null;
-  for (let index = start; index < line.length; index += 1) {
-    if (line[index] === '\\') {
-      index += 1;
-    } else if (line[index] === '=' || line[index] === ':') {
-      return { key: unescapeValue(line.slice(start, index)), separator: index };
+interface LogicalEntry {
+  /** Erste und letzte physische Zeile (bei Fortsetzung mit „\“ am Ende mehrere). */
+  first: number;
+  last: number;
+  key: string;
+  value: string;
+  /** Bis hierhin bleibt die erste Zeile beim Ersetzen stehen (Schlüssel und Trenner); null = neu schreiben. */
+  prefix: string | null;
+}
+
+const WS = new Set([' ', '\t', '\f']);
+const LEADING_WS = /^[ \t\f]+/;
+
+/** Endet die Zeile mit einer ungeraden Zahl Backslashes, geht sie in der nächsten weiter. */
+const continues = (line: string) => ((line.match(/\\+$/)?.[0].length ?? 0) % 2) === 1;
+
+/** Zerlegt wie java.util.Properties.load: Fortsetzungszeilen, Trenner =, : oder Leerraum. */
+function logicalEntries(lines: string[]): LogicalEntry[] {
+  const out: LogicalEntry[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const first = i;
+    let logical = lines[i].replace(LEADING_WS, '');
+    if (logical === '' || logical[0] === '#' || logical[0] === '!') continue;
+    const indent = lines[i].length - logical.length;
+    // Länge des Teils, der aus der ersten Zeile stammt (ohne den Fortsetzungs-Backslash).
+    let firstLen = logical.length;
+    while (continues(logical) && i + 1 < lines.length) {
+      if (i === first) firstLen -= 1;
+      logical = logical.slice(0, -1) + lines[++i].replace(LEADING_WS, '');
     }
+    if (continues(logical)) {
+      if (i === first) firstLen -= 1;
+      logical = logical.slice(0, -1);
+    }
+    let k = 0;
+    while (k < logical.length && logical[k] !== '=' && logical[k] !== ':' && !WS.has(logical[k])) k += logical[k] === '\\' ? 2 : 1;
+    const keyEnd = Math.min(k, logical.length);
+    let v = keyEnd;
+    while (v < logical.length && WS.has(logical[v])) v++;
+    if (logical[v] === '=' || logical[v] === ':') {
+      v++;
+      while (v < logical.length && WS.has(logical[v])) v++;
+    }
+    out.push({
+      first,
+      last: i,
+      key: unescapeValue(logical.slice(0, keyEnd)),
+      value: unescapeValue(logical.slice(v)),
+      prefix: v <= firstLen ? lines[first].slice(0, indent + v) : null,
+    });
   }
-  return null;
+  return out;
 }
 
 export function parseProperties(text: string): Map<string, string> {
   const properties = new Map<string, string>();
-  for (const line of text.split(/\r?\n/)) {
-    const entry = propertyEntry(line);
-    if (entry) properties.set(entry.key, unescapeValue(line.slice(entry.separator + 1)));
-  }
+  for (const e of logicalEntries(text.split(/\r?\n/))) properties.set(e.key, e.value);
   return properties;
 }
 
@@ -47,14 +85,22 @@ export function updateProperties(text: string, changes: Record<string, string>):
   const lines = text === '' ? [] : text.split(/\r?\n/);
   if (lines.at(-1) === '') lines.pop();
   const existing = new Set<string>();
-  const updated = lines.map((line) => {
-    const entry = propertyEntry(line);
-    if (!entry) return line;
-    existing.add(entry.key);
-    return Object.hasOwn(changes, entry.key)
-      ? line.slice(0, entry.separator + 1) + escapeValue(changes[entry.key])
-      : line;
-  });
+  const replace = new Map<number, LogicalEntry>();
+  for (const e of logicalEntries(lines)) {
+    existing.add(e.key);
+    if (Object.hasOwn(changes, e.key)) replace.set(e.first, e);
+  }
+  const updated: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const e = replace.get(i);
+    if (!e) {
+      updated.push(lines[i]);
+      continue;
+    }
+    // Ganze logische Zeile ersetzen, auch ihre Fortsetzungen: sonst würden diese zu eigenen Einträgen.
+    updated.push((e.prefix ?? `${escapeValue(e.key)}=`) + escapeValue(changes[e.key]));
+    i = e.last;
+  }
   for (const [key, value] of Object.entries(changes)) {
     if (!existing.has(key)) updated.push(`${escapeValue(key)}=${escapeValue(value)}`);
   }
@@ -78,7 +124,8 @@ export const EDITABLE_PROPERTIES = {
   'view-distance': { type: 'int', min: 2, max: 32 },
   'simulation-distance': { type: 'int', min: 2, max: 32 },
   'spawn-protection': { type: 'int', min: 0, max: 64 },
-  'pause-when-empty-seconds': { type: 'int', min: 0, max: 86400 },
+  // Paper nimmt -1 als Standard (= nie pausieren).
+  'pause-when-empty-seconds': { type: 'int', min: -1, max: 86400 },
 } as const satisfies Readonly<Record<string, PropertySetting>>;
 
 function integerValue(value: unknown, setting: IntegerSetting): string | null {

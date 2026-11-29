@@ -7,7 +7,7 @@ import { lanSubnet } from '../network/scanner.ts';
 import { createMinecraftPrepare, fetchReleases, MINECRAFT_ID } from './logic.ts';
 import { deleteMod, listMods, saveMod } from './mods.ts';
 import fs from 'node:fs/promises';
-import { atomicWrite } from './files.ts';
+import { atomicWrite, readRegular } from './files.ts';
 import { GAME_RULES, isPng64, parseGameRule, parseList, parseProperties, parseTps, updateProperties, validateGameRule, validateProperties, EDITABLE_PROPERTIES } from './props.ts';
 import { archiveWorld, listWorlds } from './worlds.ts';
 
@@ -19,6 +19,7 @@ export interface MinecraftDeps {
 
 const MAX_UPLOAD = 100 * 1024 * 1024;
 const MAX_ICON = 256 * 1024;
+const MAX_PROPS = 1024 * 1024;
 
 /** Versionsliste höchstens einmal pro Stunde bei Mojang holen. */
 function cachedReleases(fetchImpl: typeof fetch) {
@@ -44,11 +45,14 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
     const modPath = async () => path.join(engine.appDataDir(MINECRAFT_ID), modDir(await values()));
     const dataDir = () => engine.appDataDir(MINECRAFT_ID);
     const propsFile = () => path.join(dataDir(), 'server.properties');
-    const readProps = async () => fs.readFile(propsFile(), 'utf8').catch(() => '');
+    // Fehlt die Datei, ist sie leer. Jeder andere Lesefehler bricht ab, sonst würde Speichern alles andere löschen.
+    const readProps = async () => (await readRegular(propsFile(), MAX_PROPS))?.toString('utf8') ?? '';
     // Zeitpunkt der letzten Änderung an Datei oder Icon; wirkt erst nach dem nächsten Start.
     let editedAt: number | null = null;
     const markEdited = () => { editedAt = Date.now(); };
     let worldBusy = false;
+    // Lesen, ändern, schreiben nacheinander: zwei gleichzeitige Speicherungen würden sich sonst überschreiben.
+    let propsQueue: Promise<unknown> = Promise.resolve();
 
     const installedApp = async () => {
       const me = (await engine.list()).find((a) => a.id === MINECRAFT_ID);
@@ -74,8 +78,12 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
         return null;
       }
     };
-    const writeProps = async (changes: Record<string, string>) => {
-      await atomicWrite(dataDir(), 'server.properties', updateProperties(await readProps(), changes), dataDir());
+    const writeProps = (changes: Record<string, string>) => {
+      const run = propsQueue.catch(() => {}).then(async () => {
+        await atomicWrite(dataDir(), 'server.properties', updateProperties(await readProps(), changes), dataDir());
+      });
+      propsQueue = run;
+      return run;
     };
 
     app.get('/api/minecraft/versions', async () => releases());
@@ -183,7 +191,7 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
 
     app.get('/api/minecraft/icon', async (_req, reply) => {
       await installedApp();
-      const buf = await fs.readFile(path.join(dataDir(), 'server-icon.png')).catch(() => null);
+      const buf = await readRegular(path.join(dataDir(), 'server-icon.png'), MAX_ICON);
       if (!buf) throw new MainframeError('not_found', 'Es gibt noch kein Icon.', 404);
       return reply.header('cache-control', 'no-store').type('image/png').send(buf);
     });
@@ -245,24 +253,21 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
       if (typeof raw !== 'string' || raw.length > 64 || /[\r\n]/.test(raw)) {
         throw new MainframeError('invalid_input', 'Der Seed darf höchstens 64 Zeichen haben.', 400);
       }
-      const me = await installedApp();
+      await installedApp();
       if (worldBusy) throw new MainframeError('busy', 'Es wird schon eine neue Welt erzeugt.', 409);
       worldBusy = true;
       try {
         const level = parseProperties(await readProps()).get('level-name') || 'world';
         if (!/^[A-Za-z0-9_-]+$/.test(level)) throw new MainframeError('invalid_input', 'Der Weltname in server.properties ist ungewöhnlich, so mache ich da nichts.', 400);
-        const wasRunning = me.state === 'running' || me.state === 'restarting';
-        if (wasRunning) {
-          // Eigener Stopp, kein Absturz (Verlauf, Server-Monitor).
-          app.insights?.userAction(MINECRAFT_ID, 'stop');
-          await engine.stop(MINECRAFT_ID);
-        }
-        const archived = await archiveWorld(dataDir(), level);
-        await writeProps({ 'level-seed': raw.trim() });
-        if (wasRunning) {
+        // Eigener Stopp und Start, kein Absturz (Verlauf, Server-Monitor).
+        app.insights?.userAction(MINECRAFT_ID, 'stop');
+        // Exklusiv: solange laufen kein Start, Neustart oder Ändern dazwischen, die Welt wird nur bei gestopptem Server verschoben.
+        const { result: archived, wasRunning } = await engine.withStopped(MINECRAFT_ID, async () => {
+          const moved = await archiveWorld(dataDir(), level);
+          await writeProps({ 'level-seed': raw.trim() });
           app.insights?.userAction(MINECRAFT_ID, 'start');
-          await engine.start(MINECRAFT_ID);
-        }
+          return moved;
+        });
         app.events?.add('info', archived ? `Minecraft: neue Welt, alte liegt in ${archived}` : 'Minecraft: neue Welt');
         return { archived, started: wasRunning };
       } finally {

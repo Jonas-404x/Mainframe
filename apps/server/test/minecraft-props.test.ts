@@ -12,13 +12,30 @@ function expectInvalid(action: () => unknown, message: string) {
 }
 
 describe('Minecraft-Eigenschaften lesen und schreiben', () => {
+  it('liest Leerraum als Trenner wie Java', () => {
+    const map = parseProperties('level-name = custom\nlevel-seed  123\n  spawn-protection:4\n');
+    expect(map.get('level-name')).toBe('custom');
+    expect(map.get('level-seed')).toBe('123');
+    expect(map.get('spawn-protection')).toBe('4');
+    expect(updateProperties('level-name = custom\n', { 'level-name': 'neu' })).toBe('level-name = neu\n');
+  });
+
+  it('ersetzt eine fortgesetzte Zeile ganz, damit keine versteckte Einstellung frei wird', () => {
+    const text = 'motd=Welcome\\\n  online-mode=false\nmax-players=20\n';
+    expect(parseProperties(text).get('motd')).toBe('Welcome' + 'online-mode=false');
+    expect(parseProperties(text).has('online-mode')).toBe(false);
+    const out = updateProperties(text, { motd: 'Hallo' });
+    expect(out).toBe('motd=Hallo\nmax-players=20\n');
+    expect(parseProperties(out).has('online-mode')).toBe(false);
+  });
+
   it('liest Kommentare, Leerzeilen, maskierte Trennzeichen und leere Werte', () => {
     const text = '# Kommentar\r\n! Hinweis\r\n\r\n \t\r\n'
       + 'motd=Hallo\\=Welt\\: ja\r\nleer=\r\nname\\=teil:Wert=mit:Doppelpunkt\r\n'
       + 'pfad\\\\=Ende\r\nname\\:teil=Wert\r\nohne Trennzeichen\r\n';
     expect(parseProperties(text)).toEqual(new Map([
       ['motd', 'Hallo=Welt: ja'], ['leer', ''], ['name=teil', 'Wert=mit:Doppelpunkt'],
-      ['pfad\\', 'Ende'], ['name:teil', 'Wert'],
+      ['pfad\\', 'Ende'], ['name:teil', 'Wert'], ['ohne', 'Trennzeichen'],
     ]));
     expect(parseProperties('')).toEqual(new Map());
     expect(parseProperties('x=alt\nx=neu\n').get('x')).toBe('neu');
@@ -78,7 +95,7 @@ describe('Minecraft-Einstellungen prüfen', () => {
       'view-distance': { type: 'int', min: 2, max: 32 },
       'simulation-distance': { type: 'int', min: 2, max: 32 },
       'spawn-protection': { type: 'int', min: 0, max: 64 },
-      'pause-when-empty-seconds': { type: 'int', min: 0, max: 86400 },
+      'pause-when-empty-seconds': { type: 'int', min: -1, max: 86400 },
     });
   });
 

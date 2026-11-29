@@ -19,8 +19,10 @@ class FakeCompose implements ComposeRunner {
   execFn: ((args: string[]) => string) | null = null;
   async up(dir: string, opts?: { noStart?: boolean }) { this.calls.push(`up${opts?.noStart ? ' --no-start' : ''}`); }
   async down() { this.calls.push('down'); }
-  async start() { this.calls.push('start'); }
-  async stop() { this.calls.push('stop'); }
+  /** Fake-Docker-Zustand: Start/Stopp ändern ihn wie echte Container. */
+  state: { running: boolean } | null = null;
+  async start() { this.calls.push('start'); if (this.state) this.state.running = true; }
+  async stop() { this.calls.push('stop'); if (this.state) this.state.running = false; }
   async restart() { this.calls.push('restart'); }
   async exec(_dir: string, service: string, args: string[]) {
     this.calls.push(`exec ${service} ${JSON.stringify(args)}`);
@@ -62,6 +64,7 @@ afterEach(async () => {
 async function setup(opts: { install?: Record<string, unknown> | null } = {}) {
   const compose = new FakeCompose();
   const state: { running: boolean; startedAt?: string } = { running: true };
+  compose.state = state;
   const engine = createAppEngine({
     config: testConfig({ dataRoot }),
     catalog: await loadCatalog(path.join(repoRoot, 'catalog')),
@@ -296,6 +299,53 @@ describe('Minecraft Teil 2', () => {
     const res = await app.inject({ method: 'POST', url: '/api/minecraft/world/new', headers: { cookie }, payload: {} });
     expect(res.json()).toEqual({ archived: null, started: false });
     expect(compose.calls).toEqual([]);
+  });
+
+  it('zwei gleichzeitige Speicherungen gehen beide durch', async () => {
+    const { app, cookie } = await setup();
+    fs.mkdirSync(dataDir(), { recursive: true });
+    fs.writeFileSync(propsPath(), 'motd=alt\nmax-players=20\n');
+    await Promise.all([
+      app.inject({ method: 'PUT', url: '/api/minecraft/properties', headers: { cookie }, payload: { motd: 'neu' } }),
+      app.inject({ method: 'PUT', url: '/api/minecraft/properties', headers: { cookie }, payload: { 'max-players': 5 } }),
+    ]);
+    expect(fs.readFileSync(propsPath(), 'utf8')).toBe('motd=neu\nmax-players=5\n');
+  });
+
+  it('schreibt nichts, wenn server.properties nicht lesbar ist', async () => {
+    const { app, cookie } = await setup();
+    fs.mkdirSync(propsPath(), { recursive: true }); // ein Ordner statt einer Datei
+    const res = await app.inject({ method: 'PUT', url: '/api/minecraft/properties', headers: { cookie }, payload: { motd: 'x' } });
+    expect(res.statusCode).toBeGreaterThanOrEqual(400);
+    expect(fs.statSync(propsPath()).isDirectory()).toBe(true);
+  });
+
+  it.skipIf(process.platform === 'win32')('liefert kein Icon über einen Symlink aus', async () => {
+    const { app, cookie } = await setup();
+    fs.mkdirSync(dataDir(), { recursive: true });
+    const secret = path.join(dataRoot, 'geheim.txt');
+    fs.writeFileSync(secret, 'geheim');
+    fs.symlinkSync(secret, path.join(dataDir(), 'server-icon.png'));
+    const res = await app.inject({ method: 'GET', url: '/api/minecraft/icon', headers: { cookie } });
+    expect(res.statusCode).toBe(400);
+    expect(res.body).not.toContain('geheim');
+  });
+
+  it('ein Start wartet, bis die neue Welt fertig ist', async () => {
+    const { app, cookie, compose } = await setup();
+    fs.mkdirSync(path.join(dataDir(), 'world'), { recursive: true });
+    const starts: boolean[] = [];
+    const stop = compose.stop.bind(compose);
+    const start = compose.start.bind(compose);
+    compose.stop = async () => { await new Promise((r) => setTimeout(r, 80)); await stop(); };
+    // Merkt bei jedem Start, ob die alte Welt noch am alten Platz liegt.
+    compose.start = async () => { starts.push(fs.existsSync(path.join(dataDir(), 'world'))); await start(); };
+    const world = app.inject({ method: 'POST', url: '/api/minecraft/world/new', headers: { cookie }, payload: {} });
+    await new Promise((r) => setTimeout(r, 20));
+    const other = app.inject({ method: 'POST', url: '/api/apps/minecraft/start', headers: { cookie } });
+    await Promise.all([world, other]);
+    // Kein Start, solange die alte Welt noch verschoben wird.
+    expect(starts).toEqual([false, false]);
   });
 
   it('lehnt einen zu langen Seed ab', async () => {

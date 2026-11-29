@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { constants as fsConstants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { MainframeError } from '../errors.ts';
@@ -10,6 +11,34 @@ import { MainframeError } from '../errors.ts';
 export async function assertRealDir(dir: string): Promise<void> {
   const st = await fs.lstat(dir).catch(() => null);
   if (st?.isSymbolicLink()) throw new MainframeError('invalid_dir', 'Der Ordner ist kein normaler Ordner.', 400);
+}
+
+/**
+ * Liest eine normale Datei, ohne einem Symlink zu folgen (sonst könnte der Container über einen Link
+ * Dateien des Rechners lesbar machen). null, wenn es sie nicht gibt; Fehler bei allem anderen.
+ */
+export async function readRegular(file: string, maxBytes: number): Promise<Buffer | null> {
+  let handle: fs.FileHandle;
+  try {
+    // O_NOFOLLOW gibt es unter Windows nicht (0): dort prüft lstat vorher.
+    if (!fsConstants.O_NOFOLLOW) {
+      const st = await fs.lstat(file);
+      if (!st.isFile()) throw new MainframeError('invalid_file', 'Das ist keine normale Datei.', 400);
+    }
+    handle = await fs.open(file, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    if ((err as NodeJS.ErrnoException).code === 'ELOOP') throw new MainframeError('invalid_file', 'Das ist keine normale Datei.', 400);
+    throw err;
+  }
+  try {
+    const st = await handle.stat();
+    if (!st.isFile()) throw new MainframeError('invalid_file', 'Das ist keine normale Datei.', 400);
+    if (st.size > maxBytes) throw new MainframeError('too_large', 'Die Datei ist zu groß.', 400);
+    return await handle.readFile();
+  } finally {
+    await handle.close();
+  }
 }
 
 /**

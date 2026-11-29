@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, errorText } from '../../api/client.ts';
+import { api, ApiErrorException, errorText } from '../../api/client.ts';
 import { Group, Row, Switch } from '../settings/Row.tsx';
 import { useMinecraft } from './context.ts';
 
@@ -10,7 +10,7 @@ const NUMBERS: { key: string; label: string; hint: string; min: number; max: num
   { key: 'view-distance', label: 'Sichtweite', hint: 'In Chunks. Weniger spart RAM und CPU.', min: 2, max: 32 },
   { key: 'simulation-distance', label: 'Simulationsweite', hint: 'Wie weit Tiere, Pflanzen und Redstone weiterlaufen.', min: 2, max: 32 },
   { key: 'spawn-protection', label: 'Spawn-Schutz', hint: 'Blöcke um den Spawn, die nur Admins abbauen dürfen. 0 = aus.', min: 0, max: 64 },
-  { key: 'pause-when-empty-seconds', label: 'Pausieren wenn leer', hint: 'Sekunden ohne Spieler, bis die Welt anhält. 0 = nie.', min: 0, max: 86400 },
+  { key: 'pause-when-empty-seconds', label: 'Pausieren wenn leer', hint: 'Sekunden ohne Spieler, bis die Welt anhält. 0 oder -1 = nie.', min: -1, max: 86400 },
 ];
 
 const SWITCHES: { key: string; label: string; hint: string }[] = [
@@ -53,9 +53,10 @@ export function PropertiesPage() {
   const set = (k: string, v: string) => setDraft((d) => ({ ...d, [k]: v }));
   const changes = Object.fromEntries(Object.entries(draft).filter(([k, v]) => v !== (saved?.[k] ?? '')));
   const dirty = Object.keys(changes).length > 0;
+  // Nur Geändertes prüfen: was schon in der Datei steht, darf so bleiben.
   const invalid = NUMBERS.some((n) => {
-    const v = value(n.key);
-    if (v === '') return false;
+    if (!(n.key in changes)) return false;
+    const v = changes[n.key];
     const x = Number(v);
     return !Number.isInteger(x) || x < n.min || x > n.max;
   });
@@ -128,7 +129,7 @@ export function PropertiesPage() {
 }
 
 function GameRules() {
-  const { app } = useMinecraft();
+  const { app, logEpoch } = useMinecraft();
   const running = app.state === 'running';
   const [rules, setRules] = useState<Values | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -136,13 +137,33 @@ function GameRules() {
   const [sleep, setSleep] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!running) {
-      setRules(null);
-      return;
-    }
+    setRules(null);
+    if (!running) return;
     setError(null);
-    api<Values>('/api/minecraft/gamerules').then(setRules, (e) => setError(errorText(e)));
-  }, [running]);
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Docker meldet „läuft“, bevor RCON bereit ist: dann alle paar Sekunden neu fragen.
+    const load = () =>
+      api<Values>('/api/minecraft/gamerules').then(
+        (r) => {
+          if (stop) return;
+          setRules(r);
+          setError(null);
+        },
+        (e) => {
+          if (stop) return;
+          if (e instanceof ApiErrorException && e.status === 409) {
+            setError('Der Server startet noch. Die Spielregeln erscheinen gleich.');
+            timer = setTimeout(load, 3000);
+          } else setError(errorText(e));
+        },
+      );
+    void load();
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
+  }, [running, logEpoch]);
 
   async function change(name: string, value: string) {
     const before = rules;
