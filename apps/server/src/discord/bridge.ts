@@ -1,11 +1,14 @@
 import { Client, ChannelType, Events, GatewayIntentBits } from 'discord.js';
 import type { Message, TextChannel, Webhook } from 'discord.js';
+import { createHash } from 'node:crypto';
+import { eventEmbed, ICON_NAME, statusEmbed, type StatusView } from './embeds.ts';
 
 export interface DiscordConfig {
   token: string; guildId: string; statusChannelId: string; chatChannelId: string;
 }
-export interface DiscordStatus {
-  online: boolean; players: number; max: number; names: string[]; version?: string;
+export interface DiscordStatus extends StatusView {
+  /** Server-Icon (PNG). Wird nur hochgeladen, wenn es sich geändert hat. */
+  icon?: Buffer | null;
 }
 export interface DiscordBridge {
   start(): Promise<void>;
@@ -47,19 +50,24 @@ export function createDiscordBridge(
     tail = result.catch(() => {});
     return result;
   };
-  const payload = () => ({
-    allowedMentions: mentions(),
-    embeds: [{
-      title: 'Minecraft server',
-      color: latest.online ? 0x57f287 : 0xed4245,
-      description: shorten([
-        latest.online ? 'Online' : 'Offline',
-        `Players: ${latest.players}/${latest.max}`,
-        `Version: ${shorten(line(latest.version ?? 'Unknown'), 128)}`,
-        `Names: ${latest.names.length ? latest.names.map(line).join(', ') : 'None'}`,
-      ].join('\n')),
-    }],
-  });
+  // Was zuletzt wirklich in Discord steht: ohne Änderung kein neues Bearbeiten.
+  let sentKey = '';
+  let sentIcon: string | null = null;
+  const iconHash = () => (latest.icon ? createHash('sha1').update(latest.icon).digest('hex') : null);
+  const statusKey = () => JSON.stringify({ ...latest, icon: iconHash() });
+  const avatar = () => {
+    try { return client?.user?.displayAvatarURL?.({ size: 64, extension: 'png' }); } catch { return undefined; }
+  };
+  const payload = () => {
+    const hash = iconHash();
+    const embed = statusEmbed({ ...latest, names: latest.names.map(line), hasIcon: hash !== null }, avatar());
+    // Icon bei jedem Bearbeiten neu anhängen (alte Anhänge ersetzen): attachment:// zeigt sicher auf das richtige Bild.
+    // Bearbeitet wird ohnehin nur, wenn sich etwas geändert hat.
+    const files = hash !== null ? { files: [{ attachment: latest.icon!, name: ICON_NAME }], attachments: [] } :
+      sentIcon !== null ? { attachments: [] } : {};
+    return { allowedMentions: mentions(), embeds: [embed], ...files };
+  };
+  const markSent = () => { sentKey = statusKey(); sentIcon = iconHash(); };
   const schedule = (delay: number) => {
     if (timer || !active) return;
     timer = setTimeout(() => {
@@ -73,11 +81,13 @@ export function createDiscordBridge(
   };
   async function flush() {
     if (!active || !dirty || !message) return;
+    if (statusKey() === sentKey) { dirty = false; return; }
     const remaining = lastEdit + interval - Date.now();
     if (remaining > 0) { schedule(remaining); return; }
     // Failed attempts also count towards the throttle.
     lastEdit = Date.now();
     await message.edit(payload());
+    markSent();
     lastEdit = Date.now();
     dirty = false;
   }
@@ -154,12 +164,15 @@ export function createDiscordBridge(
         }
         if (!message) {
           message = await statusChannel.send(payload());
+          markSent();
           lastEdit = Date.now();
           dirty = false;
         }
         if (!message.pinned) await message.pin();
         active = true;
         dirty = true;
+        // Nach dem Start einmal sicher bearbeiten (Aussehen kann sich mit einer neuen Version geändert haben).
+        sentKey = '';
         next.on(Events.MessageCreate, receive);
         await flush();
         log('Discord bridge started.');
@@ -176,7 +189,7 @@ export function createDiscordBridge(
       log('Discord bridge stopped.');
     }),
     setStatus: s => {
-      const snapshot = { ...s, names: [...s.names] };
+      const snapshot = { ...s, names: [...s.names], icon: s.icon ? Buffer.from(s.icon) : null };
       return queue(async () => { latest = snapshot; dirty = true; await flush(); });
     },
     postChat: m => {
@@ -199,7 +212,7 @@ export function createDiscordBridge(
         if (!active || !chat) throw new Error('Discord bridge is not running.');
         try {
           await chat.send({
-            content: shorten(`[${snapshot.kind}] ${snapshot.player ? line(snapshot.player) + ': ' : ''}${line(snapshot.text)}`),
+            embeds: [eventEmbed({ kind: snapshot.kind, player: snapshot.player ? line(snapshot.player) : undefined, text: shorten(line(snapshot.text)) }, avatar())],
             allowedMentions: mentions(),
           });
         } catch { throw new Error('Discord event send failed.'); }

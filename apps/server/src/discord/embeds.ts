@@ -1,0 +1,71 @@
+/** Wie die Nachrichten in Discord aussehen: Statuskarte und kurze Ereignis-Zeilen. */
+
+export interface StatusView {
+  online: boolean;
+  players: number;
+  max: number;
+  names: string[];
+  version?: string;
+  serverName?: string;
+  /** Beschreibung (MOTD) schon als ANSI-Text für einen ```ansi-Block. */
+  motdAnsi?: string;
+  serverType?: string;
+  /** Unix-Millisekunden; Discord zeigt daraus „vor 2 Stunden“ und zählt selbst weiter. */
+  startedAt?: number | null;
+  lastOnline?: number | null;
+  hasIcon?: boolean;
+}
+
+export type EventKind = 'join' | 'leave' | 'death' | 'advancement' | 'start' | 'stop';
+
+// Mainframe-Orange (wie das Profilbild), Graubraun für aus.
+export const COLOR_ONLINE = 0xf4873a;
+export const COLOR_OFFLINE = 0x5d5651;
+const EVENT_COLOR: Record<EventKind, number> = {
+  join: 0x4cc77a, leave: 0x80848e, death: 0xf06a6a, advancement: 0xe6b03c, start: COLOR_ONLINE, stop: COLOR_OFFLINE,
+};
+const EVENT_EMOJI: Partial<Record<EventKind, string>> = { death: '💀 ', advancement: '🏆 ', start: '🟢 ', stop: '⚫ ' };
+
+export const ICON_NAME = 'server-icon.png';
+
+const cut = (text: string, limit: number) => {
+  if (text.length <= limit) return text;
+  return text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, '') + '…';
+};
+const oneLine = (text: string) => text.replace(/[\r\n]+/g, ' ');
+const discordTime = (ms: number) => `<t:${Math.floor(ms / 1000)}:R>`;
+
+export function statusEmbed(s: StatusView, botAvatar?: string, now = Date.now()) {
+  const name = cut(oneLine(s.serverName?.trim() || 'Minecraft-Server'), 200);
+  const fields: { name: string; value: string; inline: boolean }[] = [];
+  if (s.online) {
+    fields.push({ name: '👥 Spieler', value: `${s.players} / ${s.max}`, inline: true });
+    if (s.version) fields.push({ name: '🏷️ Version', value: cut(oneLine(s.serverType ? `${s.version} · ${s.serverType}` : s.version), 100), inline: true });
+    if (s.startedAt) fields.push({ name: '⏱️ Läuft seit', value: discordTime(s.startedAt), inline: true });
+    fields.push({ name: '🎮 Gerade online', value: cut(s.names.length ? s.names.map(oneLine).join(', ') : 'Niemand', 1000), inline: false });
+  } else if (s.lastOnline) {
+    fields.push({ name: '🕒 Zuletzt online', value: discordTime(s.lastOnline), inline: false });
+  }
+  const motd = s.motdAnsi?.replace(/`/g, "'").trim();
+  return {
+    color: s.online ? COLOR_ONLINE : COLOR_OFFLINE,
+    author: { name: `Minecraft · ${name}`, ...(botAvatar ? { icon_url: botAvatar } : {}) },
+    title: s.online ? '🟢 Server ist online' : '⚫ Server ist offline',
+    ...(motd ? { description: cut('```ansi\n' + motd, 1990) + '\n```' } : {}),
+    fields,
+    ...(s.hasIcon ? { thumbnail: { url: `attachment://${ICON_NAME}` } } : {}),
+    footer: { text: 'Mainframe', ...(botAvatar ? { icon_url: botAvatar } : {}) },
+    timestamp: new Date(now).toISOString(),
+  };
+}
+
+/** Kopf des Spielers als kleines Bild. Discord lädt es selbst, der Browser nie. */
+export const headUrl = (player: string) => `https://mc-heads.net/avatar/${encodeURIComponent(player)}/64`;
+
+export function eventEmbed(e: { kind: EventKind; player?: string; text: string }, botAvatar?: string) {
+  const icon = e.player ? headUrl(e.player) : botAvatar;
+  return {
+    color: EVENT_COLOR[e.kind],
+    author: { name: cut(`${EVENT_EMOJI[e.kind] ?? ''}${oneLine(e.text)}`, 256), ...(icon ? { icon_url: icon } : {}) },
+  };
+}

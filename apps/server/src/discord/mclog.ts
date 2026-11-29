@@ -48,3 +48,42 @@ export function discordTellraw(author: string, text: string): string {
   ];
   return `tellraw @a ${JSON.stringify(parts)}`;
 }
+
+const ESC = String.fromCharCode(27);
+// Minecraft-Farbcode → Discord-ANSI-Farbe (Discord kennt nur 8: grau, rot, grün, gelb, blau, pink, türkis, weiß).
+const ANSI: Record<string, number> = {
+  '0': 30, '1': 34, '2': 32, '3': 36, '4': 31, '5': 35, '6': 33, '7': 37,
+  '8': 30, '9': 34, a: 32, b: 36, c: 31, d: 35, e: 33, f: 37,
+};
+
+/** Server-Beschreibung (mit §-Codes) als farbiger Text für einen ```ansi-Block in Discord. */
+export function motdToAnsi(motd: string): string {
+  const lines = motd.replace(/\r/g, '').split('\n').slice(0, 4);
+  return lines
+    .map((line) => {
+      let out = '';
+      let color = 37;
+      let bold = false;
+      let underline = false;
+      const style = () => `${ESC}[${[0, ...(bold ? [1] : []), ...(underline ? [4] : []), color].join(';')}m`;
+      let styled = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '§' && i + 1 < line.length) {
+          const code = line[++i].toLowerCase();
+          if (code in ANSI) { color = ANSI[code]; bold = false; underline = false; styled = true; }
+          else if (code === 'l') { bold = true; styled = true; }
+          else if (code === 'n') { underline = true; styled = true; }
+          else if (code === 'r') { color = 37; bold = false; underline = false; styled = true; }
+          // k (verwürfelt), m (durchgestrichen), o (kursiv), x (Hex-Farbe) kann Discord nicht: weglassen.
+          continue;
+        }
+        if (ch === ESC || ch === '`' || ch < ' ') continue;
+        if (styled) { out += style(); styled = false; }
+        out += ch;
+      }
+      return out.trimEnd();
+    })
+    .filter((l) => l.replace(new RegExp(`${ESC}\[[0-9;]*m`, 'g'), '').trim() !== '')
+    .join('\n');
+}

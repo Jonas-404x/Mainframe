@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { discordTellraw, parseMcLine } from '../src/discord/mclog.ts';
+import { discordTellraw, motdToAnsi, parseMcLine } from '../src/discord/mclog.ts';
 
 const online = new Set(['Steve', 'Alex']);
 
@@ -49,5 +49,16 @@ describe('Discord → Minecraft', () => {
     const json = JSON.parse(discordTellraw('x'.repeat(200), 'y'.repeat(2000)).slice(11));
     expect(json[2].text.length).toBeLessThanOrEqual(32);
     expect(json[3].text.length).toBeLessThanOrEqual(260);
+  });
+});
+
+describe('MOTD für Discord', () => {
+  const E = String.fromCharCode(27);
+  it('macht aus §-Codes ANSI-Farben', () => {
+    expect(motdToAnsi('§6§lJonas Server\n§eKomm vorbei')).toBe(`${E}[0;1;33mJonas Server\n${E}[0;33mKomm vorbei`);
+  });
+  it('lässt Unbekanntes, Backticks und leere Zeilen weg', () => {
+    expect(motdToAnsi('§kx§r```hi§o\n   ')).toBe(`x${E}[0;37mhi`);
+    expect(motdToAnsi('')).toBe('');
   });
 });
