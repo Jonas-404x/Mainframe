@@ -17,6 +17,7 @@ import { OverviewPage } from './minecraft/OverviewPage.tsx';
 import { PropertiesPage } from './minecraft/PropertiesPage.tsx';
 import { SoftwarePage } from './minecraft/SoftwarePage.tsx';
 import { WorldsPage } from './minecraft/WorldsPage.tsx';
+import { PlayersPage } from './minecraft/PlayersPage.tsx';
 import '../components/minecraft/minecraft.css';
 
 interface NavItem {
@@ -31,7 +32,7 @@ export const MC_NAV: { group: string; items: NavItem[] }[] = [
   { group: 'Server', items: [
     { path: '', label: 'Übersicht', icon: Gauge, page: OverviewPage },
     { path: 'konsole', label: 'Konsole', icon: SquareTerminal, page: ConsolePage },
-    { path: 'spieler', label: 'Spieler', icon: Users },
+    { path: 'spieler', label: 'Spieler', icon: Users, page: PlayersPage },
   ] },
   { group: 'Welt', items: [
     { path: 'welten', label: 'Welten', icon: Globe2, page: WorldsPage },

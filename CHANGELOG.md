@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Minecraft players
+
+- **New "Spieler" page** in the Minecraft panel: everyone who has ever joined, with their skin's head, badges (online, OP, whitelist, banned) and when they were last on. Mainframe fetches skins from Mojang itself, so your browser never talks to a third party
+- **Stats per player**, also while the server is off: play time, deaths, mobs and players beaten, distance, jumps and blocks mined
+- **Manage players**: OP, whitelist, kick and ban (both ask first), unban
+- **Prank buttons** for players who are online: lightning, creeper hiss right behind them, ghast scream, three seconds of floating, teleport to another player
+
 ### Own dropdowns and a wider Minecraft panel
 
 - **Dropdowns and expandable sections in Mainframe's own style** instead of the browser's: a new `Select` (keyboard: arrows, Enter, Escape, type to jump; long lists like the time zone get a search field) and `Disclosure` (smooth open and close). Used for Minecraft version, RAM, game mode, difficulty, the time zone and the AdGuard router guide
