@@ -1,4 +1,5 @@
 const dgram = require('node:dgram');
+const net = require('node:net');
 
 /** "aa:bb:cc:dd:ee:ff" oder "AA-BB-…" → 6 Bytes, sonst null. */
 function parseMac(value) {
@@ -26,9 +27,19 @@ async function sendWake(macText, addresses, port = 9) {
         resolve();
       });
     });
-    for (const address of addresses) {
-      await new Promise((resolve, reject) => socket.send(packet, port, address, (err) => (err ? reject(err) : resolve())));
+    // Nur echte IPv4-Adressen (kein DNS, kein leerer Wert, der auf localhost ginge). Jede Adresse
+    // wird versucht; ein Fehler nur, wenn keine geklappt hat.
+    const targets = addresses.filter((a) => net.isIPv4(a));
+    let sent = 0;
+    for (const address of targets) {
+      try {
+        await new Promise((resolve, reject) => socket.send(packet, port, address, (err) => (err ? reject(err) : resolve())));
+        sent++;
+      } catch {
+        // nächstes Ziel
+      }
     }
+    if (sent === 0) throw new Error('Das Weck-Signal ließ sich an keine Adresse schicken.');
   } finally {
     socket.close();
   }

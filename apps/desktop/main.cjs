@@ -1,4 +1,5 @@
 const { app, BrowserWindow, ipcMain, Menu, Tray, shell } = require('electron');
+const net = require('node:net');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -32,7 +33,7 @@ function readConfig() {
     window: saved.window || {},
     hideNoticeShown: saved.hideNoticeShown === true,
     // MAC und Broadcast des Servers für „Server einschalten“, gemerkt, solange er lief.
-    wake: saved.wake && parseMac(saved.wake.mac) && typeof saved.wake.broadcast === 'string' ? saved.wake : null
+    wake: saved.wake && parseMac(saved.wake.mac) && net.isIPv4(saved.wake.broadcast) ? saved.wake : null
   };
 }
 
@@ -228,9 +229,14 @@ function createWindow() {
     if (isMainFrame && code !== -3 && isServerUrl(url) && !editingAddress && !quitting) showOffline();
   });
   contents.on('will-prevent-unload', (event) => event.preventDefault());
+  // Nach dem Laden und nach Seitenwechseln in der App (z. B. direkt nach dem Anmelden).
+  const learnWake = () => {
+    if (!config.wake && isServerUrl(contents.getURL())) void rememberWake(contents.session);
+  };
   contents.on('did-finish-load', () => {
     if (isServerUrl(contents.getURL())) void rememberWake(contents.session);
   });
+  contents.on('did-navigate-in-page', learnWake);
   mainWindow.on('close', (event) => {
     rememberWindow();
     if (quitting) return;
@@ -254,7 +260,7 @@ async function rememberWake(session) {
     const res = await session.fetch(`${config.address}/api/system/power`, { credentials: 'include' });
     if (!res.ok) return;
     const wol = (await res.json())?.wol;
-    if (!wol || !parseMac(wol.mac) || typeof wol.broadcast !== 'string') return;
+    if (!wol || !parseMac(wol.mac) || !net.isIPv4(wol.broadcast)) return;
     if (config.wake?.mac === wol.mac && config.wake?.broadcast === wol.broadcast) return;
     config.wake = { mac: wol.mac, broadcast: wol.broadcast };
     saveConfig();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.ts';
-import { broadcastOf, parseEthtoolWol, type PowerSystem } from '../src/power/wol.ts';
+import { broadcastOf, defaultRouteIface, parseEthtoolWol, type PowerSystem } from '../src/power/wol.ts';
 import { setupAndLogin, testDeps } from './helpers.ts';
 
 describe('parseEthtoolWol', () => {
@@ -8,6 +8,19 @@ describe('parseEthtoolWol', () => {
     expect(parseEthtoolWol('\tSupports Wake-on: pumbg\n\tWake-on: d\n')).toEqual({ supported: true, enabled: false });
     expect(parseEthtoolWol('\tSupports Wake-on: pumbg\n\tWake-on: g\n')).toEqual({ supported: true, enabled: true });
     expect(parseEthtoolWol('')).toEqual({ supported: false, enabled: false });
+  });
+});
+
+describe('defaultRouteIface', () => {
+  it('nimmt die Karte der Standard-Route aus /proc/net/route', () => {
+    const table = [
+      'Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask',
+      'wlan0\t0001A8C0\t00000000\t0001\t0\t0\t600\t00FFFFFF',
+      'eth0\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000',
+      'eth0\t0001A8C0\t00000000\t0001\t0\t0\t100\t00FFFFFF',
+    ].join('\n');
+    expect(defaultRouteIface(table)).toBe('eth0');
+    expect(defaultRouteIface('Iface\tDestination\n')).toBeNull();
   });
 });
 

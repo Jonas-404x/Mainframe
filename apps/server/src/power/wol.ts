@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
 import os from 'node:os';
 import { MainframeError } from '../errors.ts';
 
@@ -19,6 +20,15 @@ export function parseEthtoolWol(text: string): { supported: boolean; enabled: bo
   return { supported: supports.includes('g'), enabled: current.includes('g') };
 }
 
+/** Karte der Standard-Route aus /proc/net/route (Destination 00000000), wie im Setup-Skript. */
+export function defaultRouteIface(table: string): string | null {
+  for (const line of table.split('\n').slice(1)) {
+    const [iface, dest] = line.trim().split(/\s+/);
+    if (iface && dest === '00000000') return iface;
+  }
+  return null;
+}
+
 const toInt = (ip: string) => ip.split('.').reduce((n, part) => (n << 8) + Number(part), 0) >>> 0;
 const toIp = (n: number) => [24, 16, 8, 0].map((s) => (n >>> s) & 255).join('.');
 
@@ -35,7 +45,15 @@ export function createRealPowerSystem(isServer: boolean): PowerSystem {
   return {
     isServer: () => isServer,
     lan() {
-      for (const [iface, list] of Object.entries(os.networkInterfaces())) {
+      let preferred: string | null = null;
+      try {
+        preferred = defaultRouteIface(fs.readFileSync('/proc/net/route', 'utf8'));
+      } catch {
+        // Kein Linux: dann die erste passende Karte.
+      }
+      const all = Object.entries(os.networkInterfaces());
+      all.sort(([a], [b]) => Number(b === preferred) - Number(a === preferred));
+      for (const [iface, list] of all) {
         if (/^(docker|br-|veth|tailscale|lo)/.test(iface)) continue;
         for (const a of list ?? []) {
           if (a.family === 'IPv4' && !a.internal && !isTailscale(a.address)) return { iface, ip: a.address, netmask: a.netmask, mac: a.mac };

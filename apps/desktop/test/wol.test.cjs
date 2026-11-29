@@ -30,3 +30,16 @@ test('sendWake schickt das Paket per UDP', async () => {
 test('sendWake lehnt eine ungültige MAC ab', async () => {
   await assert.rejects(() => sendWake('kaputt', ['127.0.0.1'], 9));
 });
+
+test('sendWake überspringt ungültige Ziele und versucht die übrigen', async () => {
+  const server = dgram.createSocket('udp4');
+  await new Promise((r) => server.bind(0, '127.0.0.1', r));
+  const got = new Promise((r) => server.once('message', r));
+  await sendWake('aa:bb:cc:dd:ee:ff', ['', 'kein-host', '999.1.1.1', '127.0.0.1'], server.address().port);
+  assert.equal((await got).length, 102);
+  server.close();
+});
+
+test('sendWake ohne gültiges Ziel schlägt fehl', async () => {
+  await assert.rejects(() => sendWake('aa:bb:cc:dd:ee:ff', ['', 'kein-host'], 9));
+});

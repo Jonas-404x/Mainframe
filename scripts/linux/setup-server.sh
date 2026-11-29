@@ -297,7 +297,10 @@ setup_wol() {
     echo "   Übersprungen: keine Netzwerkkarte mit Standard-Route."
     return
   fi
-  if ! ethtool "$iface" 2>/dev/null | grep -q 'Supports Wake-on:.*g'; then
+  # Erst einlesen, dann prüfen: mit pipefail kann ethtool | grep -q sonst an SIGPIPE scheitern.
+  local out
+  out=$(ethtool "$iface" 2>/dev/null || true)
+  if ! grep -q 'Supports Wake-on:.*g' <<<"$out"; then
     ok "$iface kann kein Wake-on-LAN, übersprungen"
     return
   fi
@@ -316,11 +319,12 @@ WantedBy=multi-user.target"; then
     did "mainframe-wol.service geschrieben"
   fi
   systemctl enable mainframe-wol >/dev/null 2>&1
-  if ethtool "$iface" | grep -qE '^\s*Wake-on: .*g'; then
+  if grep -qE '^\s*Wake-on: .*g' <<<"$out"; then
     ok "an auf $iface (im BIOS muss es auch an sein)"
-  else
-    systemctl start mainframe-wol
+  elif systemctl start mainframe-wol; then
     did "an auf $iface (im BIOS muss es auch an sein)"
+  else
+    echo "   Warnung: Wake-on-LAN ließ sich nicht einschalten (systemctl status mainframe-wol)."
   fi
 }
 
