@@ -274,7 +274,7 @@ describe('Discord bridge', () => {
   it('caps the status embed and preserves Unicode boundaries', async () => {
     await bridge.setStatus({ ...status, names: ['😀'.repeat(2000)] });
     await bridge.start();
-    const fields = message.edit.mock.calls[0][0].embeds[0].fields as { value: string }[];
+    const fields = message.edit.mock.calls[0][0].embeds[0].fields as { value: any }[];
     for (const f of fields) {
       expect(f.value.length).toBeLessThanOrEqual(1024);
       expect(f.value.isWellFormed()).toBe(true);

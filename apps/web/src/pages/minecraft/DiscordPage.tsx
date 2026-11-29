@@ -1,12 +1,22 @@
 import { useEffect, useState } from 'react';
-import type { DiscordInfo } from '@mainframe/shared';
+import type { DiscordEvents, DiscordInfo } from '@mainframe/shared';
 import { api, errorText } from '../../api/client.ts';
 import { Disclosure } from '../../components/Disclosure.tsx';
 import { Group, Row, Switch } from '../settings/Row.tsx';
 
-type Ids = Pick<DiscordInfo, 'guildId' | 'statusChannelId' | 'chatChannelId'>;
+type Ids = Pick<DiscordInfo, 'guildId' | 'statusChannelId' | 'chatChannelId' | 'serverName'>;
 
-const ID_FIELDS: { key: keyof Ids; label: string; hint: string }[] = [
+const EVENT_SWITCHES: { key: keyof DiscordEvents; label: string; hint: string }[] = [
+  { key: 'chat', label: 'Chat aus Minecraft', hint: 'Was im Spiel geschrieben wird, mit Name und Kopf.' },
+  { key: 'discordToGame', label: 'Chat aus Discord', hint: 'Nachrichten aus dem Chat-Kanal erscheinen im Spiel mit [Discord] davor.' },
+  { key: 'join', label: 'Beitreten', hint: 'Wenn jemand auf den Server kommt.' },
+  { key: 'leave', label: 'Verlassen', hint: 'Wenn jemand rausgeht.' },
+  { key: 'death', label: 'Tode', hint: 'Mit dem Grund, z. B. „was slain by Zombie“.' },
+  { key: 'advancement', label: 'Fortschritte', hint: 'Erfolge wie „Stone Age“.' },
+  { key: 'startStop', label: 'Start und Stopp', hint: 'Wenn der Server hoch- oder runterfährt.' },
+];
+
+const ID_FIELDS: { key: Exclude<keyof Ids, 'serverName'>; label: string; hint: string }[] = [
   { key: 'guildId', label: 'Server-ID', hint: 'Rechtsklick auf dein Server-Symbol › Server-ID kopieren.' },
   { key: 'statusChannelId', label: 'Status-Kanal', hint: 'Kanal für die Statusnachricht, z. B. 📡mc-status.' },
   { key: 'chatChannelId', label: 'Chat-Kanal', hint: 'Kanal für Chat und Ereignisse, z. B. 💬minecraft-chat.' },
@@ -24,14 +34,14 @@ const ID_RE = /^(\d{17,20})?$/;
 
 export function DiscordPage() {
   const [info, setInfo] = useState<DiscordInfo | null>(null);
-  const [ids, setIds] = useState<Ids>({ guildId: '', statusChannelId: '', chatChannelId: '' });
+  const [ids, setIds] = useState<Ids>({ guildId: '', statusChannelId: '', chatChannelId: '', serverName: '' });
   const [token, setToken] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
 
   const apply = (r: DiscordInfo) => {
     setInfo(r);
-    setIds({ guildId: r.guildId, statusChannelId: r.statusChannelId, chatChannelId: r.chatChannelId });
+    setIds({ guildId: r.guildId, statusChannelId: r.statusChannelId, chatChannelId: r.chatChannelId, serverName: r.serverName });
   };
 
   useEffect(() => {
@@ -60,7 +70,7 @@ export function DiscordPage() {
     }
   }
 
-  const dirty = info !== null && ID_FIELDS.some((f) => ids[f.key].trim() !== info[f.key]);
+  const dirty = info !== null && (ID_FIELDS.some((f) => ids[f.key].trim() !== info[f.key]) || ids.serverName.trim() !== info.serverName);
   const invalid = ID_FIELDS.some((f) => !ID_RE.test(ids[f.key].trim()));
   const tone = info?.state === 'connected' ? 'ok' : info?.state === 'error' ? 'bad' : 'idle';
 
@@ -106,6 +116,24 @@ export function DiscordPage() {
         )}
       </Group>
 
+      <Group title="Nachrichten" footer="Was die Brücke in den Chat-Kanal schreibt. Die Statusnachricht bleibt immer.">
+        {EVENT_SWITCHES.map((e) => (
+          <Row key={e.key} label={e.label} hint={e.hint}>
+            <Switch
+              label={e.label}
+              checked={info?.events[e.key] ?? true}
+              onChange={(v) => !busy && info && void call('/api/discord', { method: 'PUT', body: JSON.stringify({ events: { [e.key]: v } }) }, v ? `${e.label}: an.` : `${e.label}: aus.`)}
+            />
+          </Row>
+        ))}
+      </Group>
+
+      <Group title="Statuskarte" footer="Die Beschreibung (MOTD) mit Farben und das Server-Icon kommen von der Seite Aussehen.">
+        <Row label="Servername" hint="Steht oben in der Statuskarte. Leer = „Minecraft-Server“." id="dc-name">
+          <input id="dc-name" className="input" maxLength={64} placeholder="Minecraft-Server" value={ids.serverName} onChange={(e) => setIds((s) => ({ ...s, serverName: e.target.value }))} disabled={!info || busy} />
+        </Row>
+      </Group>
+
       <Group title="Kanäle" footer="In Discord unter Einstellungen › Erweitert den Entwicklermodus einschalten, dann gibt es „ID kopieren“ im Rechtsklick-Menü.">
         {ID_FIELDS.map((f) => (
           <Row key={f.key} label={f.label} hint={f.hint} id={`dc-${f.key}`}>
@@ -135,7 +163,7 @@ export function DiscordPage() {
             type="button"
             className="button button-primary"
             disabled={!dirty || invalid || busy}
-            onClick={() => void call('/api/discord', { method: 'PUT', body: JSON.stringify(Object.fromEntries(ID_FIELDS.map((f) => [f.key, ids[f.key].trim()]))) }, 'Gespeichert.')}
+            onClick={() => void call('/api/discord', { method: 'PUT', body: JSON.stringify({ ...Object.fromEntries(ID_FIELDS.map((f) => [f.key, ids[f.key].trim()])), serverName: ids.serverName.trim() }) }, 'Gespeichert.')}
           >
             Speichern
           </button>

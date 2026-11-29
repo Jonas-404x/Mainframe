@@ -45,7 +45,8 @@ function fakeEngine(state: { running: boolean }) {
       execs.push(args[1]);
       return args[1] === 'list uuids' ? `There are 1 of a max of 20 players online: Steve (${STEVE})` : '';
     },
-    values: async () => ({ version: '26.3' }),
+    values: async () => ({ version: '26.3', serverType: 'FABRIC' }),
+    appDataDir: () => path.join(dir, 'mc'),
     inspect: async () => ({ containers: [{ startedAt: '2026-11-29T10:00:00Z' }], logs: [] }),
     followLogs: async (_id: string, cb: (l: string) => void, o?: { tail?: number; onEnd?: () => void }) => {
       lineCb = cb;
@@ -61,6 +62,8 @@ let dir: string;
 let db: Db;
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-dc-'));
+  fs.mkdirSync(path.join(dir, 'mc'));
+  fs.writeFileSync(path.join(dir, 'mc', 'server.properties'), 'motd=\u00a76Hallo\n');
   db = openDb(path.join(dir, 'test.db'));
 });
 afterEach(() => {
@@ -95,14 +98,32 @@ describe('Discord-Dienst', () => {
     const svc = createDiscordService({ engine: e.engine, config, createBridge: b.create });
     await svc.restart();
     expect(e.follows).toEqual([{ tail: 0 }]);
-    expect(b.statuses.at(-1)).toEqual({ online: true, players: 1, max: 20, names: ['Steve'], version: '26.3' });
+    expect(b.statuses.at(-1)).toMatchObject({ online: true, players: 1, max: 20, names: ['Steve'], version: '26.3', serverType: 'Fabric', motdAnsi: expect.stringContaining('Hallo'), startedAt: Date.parse('2026-11-29T10:00:00Z') });
     e.line('[19:22:01] [Server thread/INFO]: <Steve> hallo');
     e.line('[19:22:02] [Server thread/INFO]: Steve was slain by Zombie');
     e.line('[19:22:03] [Server thread/INFO]: Alex joined the game');
     await flush();
     expect(b.sent).toContainEqual({ kind: 'chat', data: { player: 'Steve', text: 'hallo' } });
     expect(b.sent).toContainEqual({ kind: 'event', data: { kind: 'death', player: 'Steve', text: 'Steve was slain by Zombie' } });
-    expect(b.sent).toContainEqual({ kind: 'event', data: { kind: 'join', player: 'Alex', text: 'ist beigetreten' } });
+    expect(b.sent).toContainEqual({ kind: 'event', data: { kind: 'join', player: 'Alex', text: 'Alex ist beigetreten' } });
+  });
+
+  it('schickt nur die Nachrichten, die eingeschaltet sind', async () => {
+    const config = createDiscordConfig(db);
+    config.update({ enabled: true, ...IDS, events: { chat: false, death: false } });
+    config.setToken(TOKEN);
+    const e = fakeEngine({ running: true });
+    const b = fakeBridge();
+    const svc = createDiscordService({ engine: e.engine, config, createBridge: b.create });
+    await svc.restart();
+    e.line('[19:22:01] [Server thread/INFO]: <Steve> hallo');
+    e.line('[19:22:02] [Server thread/INFO]: Steve was slain by Zombie');
+    e.line('[19:22:03] [Server thread/INFO]: Alex joined the game');
+    await flush();
+    expect(b.sent.filter((x) => x.kind === 'chat')).toHaveLength(0);
+    expect(b.sent.some((x) => JSON.stringify(x).includes('slain'))).toBe(false);
+    expect(b.sent.some((x) => JSON.stringify(x).includes('Alex ist beigetreten'))).toBe(true);
+    expect(config.get().events).toMatchObject({ chat: false, death: false, join: true, discordToGame: true });
   });
 
   it('schickt Discord-Nachrichten mit Abzeichen nach Minecraft, aber nur wenn der Server läuft', async () => {

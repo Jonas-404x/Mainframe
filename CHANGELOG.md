@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Nicer Discord messages
+
+- **New status card** in Mainframe orange (grey-brown when the server is off): server name, the server description in its real colours, the server icon, players, version, "running since" (Discord counts it live), who is online, and "last online" when it is off
+- **Events as small cards** with the player's head and a coloured edge: green for joins, gold for advancements, red for deaths (with the reason), grey for leaves
+- **Choose what gets posted**: chat from Minecraft, chat from Discord, joins, leaves, deaths, advancements, start and stop each have their own switch on the Discord page
+- **Server name** for the status card can be set on the Discord page
+- The status message is only edited when something really changed
+
 ### Discord bridge for Minecraft
 
 - **New "Discord" page** in the Minecraft panel: enter the bot token (stays on the server, never shown again) and the server and channel IDs, switch it on, see whether it is connected

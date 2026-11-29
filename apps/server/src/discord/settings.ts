@@ -2,22 +2,44 @@ import { z } from 'zod';
 import type { Db } from '../db.ts';
 import { MainframeError } from '../errors.ts';
 
-/** Einstellungen der Discord-Brücke. Der Bot-Token liegt getrennt und geht nie an den Browser. */
+
+/** Welche Nachrichten die Brücke weitergibt. */
+export interface DiscordEvents {
+  /** Minecraft-Chat nach Discord */
+  chat: boolean;
+  /** Discord-Nachrichten ins Spiel */
+  discordToGame: boolean;
+  join: boolean;
+  leave: boolean;
+  death: boolean;
+  advancement: boolean;
+  startStop: boolean;
+}
+
 export interface DiscordSettings {
   enabled: boolean;
   guildId: string;
   statusChannelId: string;
   chatChannelId: string;
+  /** Name in der Statuskarte; leer = „Minecraft-Server“. */
+  serverName: string;
+  events: DiscordEvents;
 }
 
-export const DISCORD_DEFAULTS: DiscordSettings = { enabled: false, guildId: '', statusChannelId: '', chatChannelId: '' };
+export const DISCORD_EVENT_DEFAULTS: DiscordEvents = { chat: true, discordToGame: true, join: true, leave: true, death: true, advancement: true, startStop: true };
+export const DISCORD_DEFAULTS: DiscordSettings = { enabled: false, guildId: '', statusChannelId: '', chatChannelId: '', serverName: '', events: DISCORD_EVENT_DEFAULTS };
 
 const SETTINGS_KEY = 'discord_settings';
 const TOKEN_KEY = 'discord_token';
 
 // Discord-IDs sind 17 bis 20 Ziffern; leer heißt „noch nicht eingetragen“.
 const id = z.string().trim().regex(/^(\d{17,20})?$/);
-const patchSchema = z.object({ enabled: z.boolean(), guildId: id, statusChannelId: id, chatChannelId: id }).partial().strict();
+const eventsSchema = z.object({ chat: z.boolean(), discordToGame: z.boolean(), join: z.boolean(), leave: z.boolean(), death: z.boolean(), advancement: z.boolean(), startStop: z.boolean() }).partial().strict();
+const patchSchema = z.object({
+  enabled: z.boolean(), guildId: id, statusChannelId: id, chatChannelId: id,
+  serverName: z.string().trim().max(64).regex(/^[^\r\n]*$/),
+  events: eventsSchema,
+}).partial().strict();
 // Bot-Tokens: drei Base64url-Teile mit Punkten.
 const tokenSchema = z.string().trim().regex(/^[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{20,}$/).max(200);
 
@@ -40,7 +62,8 @@ export function createDiscordConfig(db: Db): DiscordConfigStore {
     if (!raw) return { ...DISCORD_DEFAULTS };
     try {
       const r = patchSchema.safeParse(JSON.parse(raw));
-      return { ...DISCORD_DEFAULTS, ...(r.success ? r.data : {}) };
+      const data = r.success ? r.data : {};
+      return { ...DISCORD_DEFAULTS, ...data, events: { ...DISCORD_EVENT_DEFAULTS, ...data.events } };
     } catch {
       return { ...DISCORD_DEFAULTS };
     }
@@ -50,8 +73,9 @@ export function createDiscordConfig(db: Db): DiscordConfigStore {
     get,
     update(patch) {
       const r = patchSchema.safeParse(patch);
-      if (!r.success) throw new MainframeError('invalid_input', 'Discord-IDs sind 17 bis 20 Ziffern lang.', 400);
-      const next = { ...get(), ...r.data };
+      if (!r.success) throw new MainframeError('invalid_input', 'Das passt so nicht: Discord-IDs sind 17 bis 20 Ziffern, der Servername höchstens 64 Zeichen.', 400);
+      const cur = get();
+      const next = { ...cur, ...r.data, events: { ...cur.events, ...r.data.events } };
       db.setSetting(SETTINGS_KEY, JSON.stringify(next));
       changed();
       return next;
