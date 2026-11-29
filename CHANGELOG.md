@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Own dropdowns and a wider Minecraft panel
+
+- **Dropdowns and expandable sections in Mainframe's own style** instead of the browser's: a new `Select` (keyboard: arrows, Enter, Escape, type to jump; long lists like the time zone get a search field) and `Disclosure` (smooth open and close). Used for Minecraft version, RAM, game mode, difficulty, the time zone and the AdGuard router guide
+- **Minecraft panel uses the full width**: the Minecraft sidebar sits at the left edge, the page itself is centered in the free space, also on large monitors
+
 ### Wake-on-LAN, restart and shutdown (server move, part 3)
 
 - **Restart and shut down the server** in Settings › System › Gerät, with your password (and the 2FA code if on). Mainframe answers first, then the server goes down a second later
