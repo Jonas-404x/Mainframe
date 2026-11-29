@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixes
+
+- **Discord shows the real skin**: chat messages and event cards now load the player's head by UUID instead of by name (by name, the image service often returned Steve). New players are looked up in `usercache.json`; messages keep their order.
+
 ### Nicer Discord messages
 
 - **New status card** in Mainframe orange (grey-brown when the server is off): server name, the server description in its real colours, the server icon, players, version, "running since" (Discord counts it live), who is online, and "last online" when it is off

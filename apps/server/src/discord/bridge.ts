@@ -1,7 +1,7 @@
 import { Client, ChannelType, Events, GatewayIntentBits } from 'discord.js';
 import type { Message, TextChannel, Webhook } from 'discord.js';
 import { createHash } from 'node:crypto';
-import { eventEmbed, ICON_NAME, statusEmbed, type StatusView } from './embeds.ts';
+import { eventEmbed, headUrl, ICON_NAME, statusEmbed, type StatusView } from './embeds.ts';
 
 export interface DiscordConfig {
   token: string; guildId: string; statusChannelId: string; chatChannelId: string;
@@ -14,9 +14,9 @@ export interface DiscordBridge {
   start(): Promise<void>;
   stop(): Promise<void>;
   setStatus(s: DiscordStatus): Promise<void>;
-  postChat(m: { player: string; text: string }): Promise<void>;
+  postChat(m: { player: string; uuid?: string; text: string }): Promise<void>;
   postEvent(e: { kind: 'join' | 'leave' | 'death' | 'advancement' | 'start' | 'stop';
-    player?: string; text: string }): Promise<void>;
+    player?: string; uuid?: string; text: string }): Promise<void>;
 }
 
 const interval = 10_000;
@@ -206,7 +206,7 @@ export function createDiscordBridge(
         try {
           await webhook.send({
             content: shorten(snapshot.text), username: shorten(line(snapshot.player).trim() || 'Player', 80),
-            avatarURL: `https://mc-heads.net/avatar/${encodeURIComponent(snapshot.player)}/64`,
+            avatarURL: headUrl(snapshot.player, snapshot.uuid),
             allowedMentions: mentions(),
           });
         } catch { throw new Error('Discord chat send failed.'); }
@@ -219,7 +219,7 @@ export function createDiscordBridge(
         try {
           const text = shorten(line(snapshot.text));
           await chat.send(can(chat, 'EmbedLinks')
-            ? { embeds: [eventEmbed({ kind: snapshot.kind, player: snapshot.player ? line(snapshot.player) : undefined, text }, avatar())], allowedMentions: mentions() }
+            ? { embeds: [eventEmbed({ kind: snapshot.kind, player: snapshot.player ? line(snapshot.player) : undefined, uuid: snapshot.uuid, text }, avatar())], allowedMentions: mentions() }
             : { content: text, allowedMentions: mentions() });
         } catch { throw new Error('Discord event send failed.'); }
       });
