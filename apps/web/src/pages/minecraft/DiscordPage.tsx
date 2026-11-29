@@ -54,12 +54,14 @@ export function DiscordPage() {
     return () => clearTimeout(t);
   }, [info]);
 
-  async function call(path: string, init: RequestInit, done: string) {
+  // keepDraft: Schalter speichern nur sich selbst; nicht gespeicherte Eingaben bleiben stehen.
+  async function call(path: string, init: RequestInit, done: string, keepDraft = false) {
     setBusy(true);
     setMsg(null);
     try {
       const r = await api<DiscordInfo>(path, init);
-      apply(r);
+      if (keepDraft) setInfo(r);
+      else apply(r);
       setMsg({ text: done, ok: true });
       return true;
     } catch (err) {
@@ -88,7 +90,7 @@ export function DiscordPage() {
           <Switch
             label="Discord-Brücke"
             checked={info?.enabled ?? false}
-            onChange={(v) => !busy && info && void call('/api/discord', { method: 'PUT', body: JSON.stringify({ enabled: v }) }, v ? 'Eingeschaltet.' : 'Ausgeschaltet.')}
+            onChange={(v) => !busy && info && void call('/api/discord', { method: 'PUT', body: JSON.stringify({ enabled: v }) }, v ? 'Eingeschaltet.' : 'Ausgeschaltet.', true)}
           />
         </Row>
       </Group>
@@ -122,7 +124,7 @@ export function DiscordPage() {
             <Switch
               label={e.label}
               checked={info?.events[e.key] ?? true}
-              onChange={(v) => !busy && info && void call('/api/discord', { method: 'PUT', body: JSON.stringify({ events: { [e.key]: v } }) }, v ? `${e.label}: an.` : `${e.label}: aus.`)}
+              onChange={(v) => !busy && info && void call('/api/discord', { method: 'PUT', body: JSON.stringify({ events: { [e.key]: v } }) }, v ? `${e.label}: an.` : `${e.label}: aus.`, true)}
             />
           </Row>
         ))}
@@ -175,7 +177,7 @@ export function DiscordPage() {
           <li>Auf discord.com/developers/applications eine Anwendung anlegen und unter „Bot“ einen Bot erstellen.</li>
           <li>Dort „Message Content Intent“ einschalten, sonst kommen Discord-Nachrichten nicht im Spiel an.</li>
           <li>Unter „OAuth2“ den Bot mit dem Scope „bot“ auf deinen Server einladen.</li>
-          <li>Im Status-Kanal braucht er: Kanal ansehen, Nachrichtenverlauf lesen, Nachrichten senden, Links einbetten, Nachrichten anheften. Im Chat-Kanal: Kanal ansehen, Nachrichtenverlauf lesen, Nachrichten senden, Webhooks verwalten.</li>
+          <li>Im Status-Kanal braucht er: Kanal ansehen, Nachrichtenverlauf lesen, Nachrichten senden, Links einbetten, Dateien anhängen (für das Server-Icon), Nachrichten anheften. Im Chat-Kanal: Kanal ansehen, Nachrichtenverlauf lesen, Nachrichten senden, Links einbetten, Webhooks verwalten.</li>
           <li>Token und die drei IDs hier eintragen und die Brücke einschalten.</li>
         </ol>
       </Disclosure>

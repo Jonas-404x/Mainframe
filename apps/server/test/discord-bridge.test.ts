@@ -165,6 +165,17 @@ describe('Discord bridge', () => {
       expect(payload.allowedMentions).toEqual({ parse: [] });
     },
   );
+  it('falls back to text and leaves the icon out when permissions are missing', async () => {
+    chatChannel.permissionsFor = vi.fn(() => ({ has: (p: unknown) => p !== 'EmbedLinks' }));
+    statusChannel.permissionsFor = vi.fn(() => ({ has: (p: unknown) => p !== 'AttachFiles' }));
+    await bridge.setStatus({ ...status, icon: Buffer.from([0x89, 0x50]) });
+    await bridge.start();
+    const edit = message.edit.mock.calls.at(-1)[0];
+    expect(edit.files).toBeUndefined();
+    expect(edit.embeds[0].thumbnail).toBeUndefined();
+    await bridge.postEvent({ kind: 'join', player: 'Player_Example', text: 'Player_Example ist beigetreten' });
+    expect(chatChannel.send.mock.calls[0][0]).toEqual({ content: 'Player_Example ist beigetreten', allowedMentions: { parse: [] } });
+  });
   it('only edits the status message when something changed and attaches the icon', async () => {
     await bridge.setStatus(status);
     await bridge.start();

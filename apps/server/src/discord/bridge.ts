@@ -58,8 +58,13 @@ export function createDiscordBridge(
   const avatar = () => {
     try { return client?.user?.displayAvatarURL?.({ size: 64, extension: 'png' }); } catch { return undefined; }
   };
+  // Rechte zur Laufzeit prüfen: fehlt eines, lieber ohne Icon bzw. als Text senden als gar nicht.
+  let statusCh: TextChannel | undefined;
+  const can = (ch: TextChannel | undefined, perm: 'AttachFiles' | 'EmbedLinks') => {
+    try { return !!client?.user && !!ch?.permissionsFor(client.user)?.has(perm); } catch { return false; }
+  };
   const payload = () => {
-    const hash = iconHash();
+    const hash = can(statusCh, 'AttachFiles') ? iconHash() : null;
     const embed = statusEmbed({ ...latest, names: latest.names.map(line), hasIcon: hash !== null }, avatar());
     // Icon bei jedem Bearbeiten neu anhängen (alte Anhänge ersetzen): attachment:// zeigt sicher auf das richtige Bild.
     // Bearbeitet wird ohnehin nur, wenn sich etwas geändert hat.
@@ -147,6 +152,7 @@ export function createDiscordBridge(
           throw new Error('Discord channel history permission is required.');
         }
         chat = chatChannel;
+        statusCh = statusChannel;
         const webhooks = await chat.fetchWebhooks();
         webhook = webhooks.find(w => w.name === 'Mainframe' && w.owner?.id === next.user?.id && !!w.token)
           ?? await chat.createWebhook({ name: 'Mainframe' });
@@ -211,10 +217,10 @@ export function createDiscordBridge(
       return queue(async () => {
         if (!active || !chat) throw new Error('Discord bridge is not running.');
         try {
-          await chat.send({
-            embeds: [eventEmbed({ kind: snapshot.kind, player: snapshot.player ? line(snapshot.player) : undefined, text: shorten(line(snapshot.text)) }, avatar())],
-            allowedMentions: mentions(),
-          });
+          const text = shorten(line(snapshot.text));
+          await chat.send(can(chat, 'EmbedLinks')
+            ? { embeds: [eventEmbed({ kind: snapshot.kind, player: snapshot.player ? line(snapshot.player) : undefined, text }, avatar())], allowedMentions: mentions() }
+            : { content: text, allowedMentions: mentions() });
         } catch { throw new Error('Discord event send failed.'); }
       });
     },

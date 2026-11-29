@@ -66,3 +66,18 @@ describe('Discord-Seite: Nachrichten und Name', () => {
     await waitFor(() => expect(calls.some((c) => (c.body as Record<string, string> | undefined)?.serverName === 'Jonas Craft')).toBe(true));
   });
 });
+
+describe('Discord-Seite: Entwürfe', () => {
+  it('ein Schalter wirft nicht gespeicherte Eingaben nicht weg', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      'GET /api/discord': () => ({ json: base }),
+      'PUT /api/discord': (b) => ({ json: { ...base, events: { ...base.events, ...(b as Partial<DiscordInfo>).events } } }),
+    });
+    render(<DiscordPage />);
+    await user.type(await screen.findByLabelText('Servername'), 'Entwurf');
+    await user.click(screen.getByRole('switch', { name: 'Tode' }));
+    await screen.findByText('Tode: aus.');
+    expect(screen.getByLabelText('Servername')).toHaveValue('Entwurf');
+  });
+});
