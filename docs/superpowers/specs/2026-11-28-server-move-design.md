@@ -252,3 +252,47 @@ Linux beginner) must get back to the same state with one command, without rememb
 
 `bash -n` and, where installed, `shellcheck` from the test suite. Real check: run it on the server
 twice; the second run reports every step as already done and restarts nothing.
+
+## 3. Wake-on-LAN, restart and shutdown
+
+### Intent
+
+The admin wants to switch the server off when it is not needed and on again without walking to
+it: from the PC (Windows app or a double-click script) and from the phone. Restart and shutdown
+live in Mainframe (Settings › System), behind the admin password (approved 2026-11-29).
+
+### Constraints
+
+- NIC: Realtek RTL8111 (`r8169`), supports `g` (magic packet). Today `Wake-on: d` (off), and the
+  setting is lost on every boot unless set again.
+- The BIOS (Dell OptiPlex) must allow it once: "Wake on LAN" = "LAN only", "Deep Sleep Control"
+  off. Only the admin can do that, at the server.
+- The main PC is woken by its own Wi-Fi plug; no Wake-on-LAN for it.
+- MAC addresses never go into the repo.
+
+### Design
+
+- **Setup script** step `setup_wol`: interface of the default route; if `ethtool` lists `g` under
+  "Supports Wake-on", it writes `mainframe-wol.service` (oneshot, `ethtool -s <iface> wol g`,
+  after `network.target`) and enables it now. Without support it says so and skips.
+- **Server:** `GET /api/system/power` → `{ available, wol: { iface, mac, broadcast, supported,
+  enabled } | null }` (read live with `ethtool`). `POST /api/system/power { action: 'reboot' |
+  'poweroff', password, code? }`: admin password + second factor if on, rate limit 5/min, event
+  `warn` („Server wird neu gestartet“ / „Server wird heruntergefahren“), answers 202, then runs
+  `systemctl reboot|poweroff` after 1 s. Refused with 409 when not on the Linux server.
+- **Web, Settings › System › Gerät:** row „Wake-on-LAN“ (An / Aus – Setup-Skript ausführen /
+  Nicht unterstützt) with MAC; „Neu starten…“ and „Herunterfahren…“ via `ConfirmWithPassword`.
+- **Windows app:** after a page from the server loaded, the main process reads
+  `/api/system/power` with the window's session and stores `{ mac, broadcast }` in its config.
+  Tray item „Server einschalten“ (enabled once a MAC is stored) sends the magic packet (6×0xFF +
+  16× MAC, UDP port 9) to the LAN broadcast and to 255.255.255.255, then shows a balloon. No new
+  bridge into the remote page.
+- **PC script** `scripts/windows/server-einschalten.cmd` (+ `.ps1`): same packet; MAC from the
+  Windows app's config, or `-Mac`.
+- **Phone:** docs name a free Wake-on-LAN app; works in the home Wi-Fi.
+
+### Testing
+
+Unit: ethtool parsing, magic packet bytes, broadcast address, power route auth/rate limit/409,
+desktop packet + UDP send to a local socket. Manual: shut down from Mainframe, wake from the
+Windows app.
