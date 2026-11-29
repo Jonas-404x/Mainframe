@@ -1,0 +1,177 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { AppEngine } from '../src/apps/engine.ts';
+import { buildApp } from '../src/app.ts';
+import { openDb, type Db } from '../src/db.ts';
+import type { DiscordBridge, DiscordConfig, DiscordStatus } from '../src/discord/bridge.ts';
+import { registerDiscord } from '../src/discord/routes.ts';
+import { createDiscordService } from '../src/discord/service.ts';
+import { createDiscordConfig } from '../src/discord/settings.ts';
+import { setupAndLogin, testConfig, testDeps } from './helpers.ts';
+
+const TOKEN = `${'A'.repeat(24)}.${'B'.repeat(6)}.${'C'.repeat(27)}`;
+const IDS = { guildId: '111111111111111111', statusChannelId: '222222222222222222', chatChannelId: '333333333333333333' };
+const STEVE = '069a79f4-44e9-4726-a5be-fca90e38aaf5';
+
+function fakeBridge(opts: { failStart?: boolean } = {}) {
+  const sent: { kind: string; data: unknown }[] = [];
+  let onChat: ((m: { author: string; text: string }) => void) | null = null;
+  let config: DiscordConfig | null = null;
+  const statuses: DiscordStatus[] = [];
+  const create = (cfg: DiscordConfig, hooks: { onChatFromDiscord: (m: { author: string; text: string }) => void }): DiscordBridge => {
+    config = cfg;
+    onChat = hooks.onChatFromDiscord;
+    return {
+      start: async () => { if (opts.failStart) throw new Error('Discord bridge start failed. Check configuration, intents and permissions.'); },
+      stop: async () => { sent.push({ kind: 'stop', data: null }); },
+      setStatus: async (s) => { statuses.push(s); },
+      postChat: async (m) => { sent.push({ kind: 'chat', data: m }); },
+      postEvent: async (e) => { sent.push({ kind: 'event', data: e }); },
+    };
+  };
+  return { create, sent, statuses, chat: (m: { author: string; text: string }) => onChat?.(m), config: () => config };
+}
+
+function fakeEngine(state: { running: boolean }) {
+  const execs: string[] = [];
+  let lineCb: ((l: string) => void) | null = null;
+  const follows: { tail?: number }[] = [];
+  const engine = {
+    list: async () => [{ id: 'minecraft', name: 'Minecraft', state: state.running ? 'running' : 'stopped', error: null, webUiUrl: null, installedAt: '' }],
+    exec: async (_id: string, _svc: string, args: string[]) => {
+      execs.push(args[1]);
+      return args[1] === 'list uuids' ? `There are 1 of a max of 20 players online: Steve (${STEVE})` : '';
+    },
+    values: async () => ({ version: '26.3' }),
+    inspect: async () => ({ containers: [{ startedAt: '2026-11-29T10:00:00Z' }], logs: [] }),
+    followLogs: async (_id: string, cb: (l: string) => void, o?: { tail?: number }) => {
+      lineCb = cb;
+      follows.push(o ?? {});
+      return () => { lineCb = null; };
+    },
+  } as unknown as AppEngine;
+  return { engine, execs, follows, line: (l: string) => lineCb?.(l) };
+}
+
+let dir: string;
+let db: Db;
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-dc-'));
+  db = openDb(path.join(dir, 'test.db'));
+});
+afterEach(() => {
+  db.close?.();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+describe('Discord-Dienst', () => {
+  it('bleibt aus, bis alles eingetragen und eingeschaltet ist', async () => {
+    const config = createDiscordConfig(db);
+    const b = fakeBridge();
+    const svc = createDiscordService({ engine: fakeEngine({ running: true }).engine, config, createBridge: b.create });
+    await svc.restart();
+    expect(svc.state().state).toBe('off');
+    config.update({ enabled: true, ...IDS });
+    await svc.restart();
+    expect(svc.state().state).toBe('incomplete');
+    config.setToken(TOKEN);
+    await svc.restart();
+    expect(svc.state().state).toBe('connected');
+    expect(b.config()).toEqual({ token: TOKEN, ...IDS });
+  });
+
+  it('leitet Chat und Ereignisse weiter und schickt den Status', async () => {
+    const config = createDiscordConfig(db);
+    config.update({ enabled: true, ...IDS });
+    config.setToken(TOKEN);
+    const e = fakeEngine({ running: true });
+    const b = fakeBridge();
+    const svc = createDiscordService({ engine: e.engine, config, createBridge: b.create });
+    await svc.restart();
+    expect(e.follows).toEqual([{ tail: 0 }]);
+    expect(b.statuses.at(-1)).toEqual({ online: true, players: 1, max: 20, names: ['Steve'], version: '26.3' });
+    e.line('[19:22:01] [Server thread/INFO]: <Steve> hallo');
+    e.line('[19:22:02] [Server thread/INFO]: Steve was slain by Zombie');
+    e.line('[19:22:03] [Server thread/INFO]: Alex joined the game');
+    await flush();
+    expect(b.sent).toContainEqual({ kind: 'chat', data: { player: 'Steve', text: 'hallo' } });
+    expect(b.sent).toContainEqual({ kind: 'event', data: { kind: 'death', player: 'Steve', text: 'Steve was slain by Zombie' } });
+    expect(b.sent).toContainEqual({ kind: 'event', data: { kind: 'join', player: 'Alex', text: 'ist beigetreten' } });
+  });
+
+  it('schickt Discord-Nachrichten mit Abzeichen nach Minecraft, aber nur wenn der Server läuft', async () => {
+    const config = createDiscordConfig(db);
+    config.update({ enabled: true, ...IDS });
+    config.setToken(TOKEN);
+    const state = { running: true };
+    const e = fakeEngine(state);
+    const b = fakeBridge();
+    const svc = createDiscordService({ engine: e.engine, config, createBridge: b.create });
+    await svc.restart();
+    b.chat({ author: 'Jonas', text: 'moin' });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(e.execs.some((c) => c.startsWith('tellraw @a ') && c.includes('[Discord] ') && c.includes(': moin'))).toBe(true);
+    state.running = false;
+    const before = e.execs.length;
+    b.chat({ author: 'Jonas', text: 'niemand da' });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(e.execs.length).toBe(before);
+  });
+
+  it('meldet einen Fehler und versucht es nicht bei jedem Takt neu', async () => {
+    const config = createDiscordConfig(db);
+    config.update({ enabled: true, ...IDS });
+    config.setToken(TOKEN);
+    let starts = 0;
+    const b = fakeBridge({ failStart: true });
+    const create: typeof b.create = (c, h) => { starts++; return b.create(c, h); };
+    const svc = createDiscordService({ engine: fakeEngine({ running: true }).engine, config, createBridge: create });
+    await svc.restart();
+    expect(svc.state()).toMatchObject({ state: 'error' });
+    expect(svc.state().error).toContain('start failed');
+    await svc.tick();
+    expect(starts).toBe(1);
+  });
+});
+
+describe('Discord-Routen', () => {
+  async function setup() {
+    const b = fakeBridge();
+    const plugin = registerDiscord(fakeEngine({ running: true }).engine, db, { createBridge: b.create, tickMs: 0 });
+    const app = await buildApp(testDeps({ config: testConfig({ dataRoot: dir }), db, plugins: [plugin] }));
+    const cookie = await setupAndLogin(app);
+    return { app, cookie };
+  }
+
+  it('verlangt eine Anmeldung', async () => {
+    const { app } = await setup();
+    expect((await app.inject({ method: 'GET', url: '/api/discord' })).statusCode).toBe(401);
+    await app.close();
+  });
+
+  it('speichert Einstellungen und Token, gibt den Token aber nie heraus', async () => {
+    const { app, cookie } = await setup();
+    let res = await app.inject({ method: 'PUT', url: '/api/discord', headers: { cookie }, payload: { enabled: true, ...IDS } });
+    expect(res.json()).toMatchObject({ enabled: true, ...IDS, hasToken: false, state: 'incomplete' });
+    res = await app.inject({ method: 'PUT', url: '/api/discord/token', headers: { cookie }, payload: { token: TOKEN } });
+    expect(res.json()).toMatchObject({ hasToken: true, state: 'connected' });
+    const get = await app.inject({ method: 'GET', url: '/api/discord', headers: { cookie } });
+    expect(get.body).not.toContain(TOKEN);
+    expect(get.body).not.toContain('CCCC');
+    res = await app.inject({ method: 'DELETE', url: '/api/discord/token', headers: { cookie } });
+    expect(res.json()).toMatchObject({ hasToken: false, state: 'incomplete' });
+    await app.close();
+  });
+
+  it('weist falsche IDs und Tokens ab', async () => {
+    const { app, cookie } = await setup();
+    expect((await app.inject({ method: 'PUT', url: '/api/discord', headers: { cookie }, payload: { guildId: 'abc' } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'PUT', url: '/api/discord', headers: { cookie }, payload: { foo: 1 } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'PUT', url: '/api/discord/token', headers: { cookie }, payload: { token: 'kurz' } })).statusCode).toBe(400);
+    await app.close();
+  });
+});

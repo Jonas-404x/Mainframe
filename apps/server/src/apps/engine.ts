@@ -36,7 +36,7 @@ export interface AppEngine {
    * exklusiv: Start, Stopp, Neustart, Ändern und Entfernen dieser App warten so lange.
    */
   withStopped<T>(id: string, fn: () => Promise<T>): Promise<{ result: T; wasRunning: boolean }>;
-  followLogs(id: string, onLine: (line: string) => void): Promise<() => void>;
+  followLogs(id: string, onLine: (line: string) => void, opts?: { tail?: number }): Promise<() => void>;
   values(id: string): Promise<Record<string, string>>;
   dockerStatus(): Promise<{ ok: boolean; message: string | null }>;
   /** CPU, RAM und Speicher pro installierter App; ohne Docker eine leere Liste. */
@@ -315,10 +315,10 @@ export function createAppEngine(deps: {
       }
     }),
 
-    async followLogs(id, onLine) {
+    async followLogs(id, onLine, opts) {
       await installed(id);
       await assertDocker();
-      return docker.followLogs(id, onLine);
+      return docker.followLogs(id, onLine, opts);
     },
 
     async values(id) {
