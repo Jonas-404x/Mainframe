@@ -7,6 +7,7 @@ import { buildApp } from '../src/app.ts';
 import { openDb, type Db } from '../src/db.ts';
 import type { DiscordBridge, DiscordConfig, DiscordHooks, DiscordStatus } from '../src/discord/bridge.ts';
 import type { InfoCard } from '../src/discord/commands.ts';
+import { resolveCardChannels } from '../src/discord/commands.ts';
 import { registerDiscord } from '../src/discord/routes.ts';
 import { createDiscordService } from '../src/discord/service.ts';
 import { createDiscordConfig } from '../src/discord/settings.ts';
@@ -359,6 +360,21 @@ describe('Discord-Routen', () => {
   });
 
   describe('Info-Karten in jedem Kanal', () => {
+    it('erkennt Kanalnamen in Zierschrift', () => {
+      const fancy = [
+        { id: '600000000000000001', name: '👋𝗪𝗜𝗟𝗟𝗞𝗢𝗠𝗠𝗘𝗡' },
+        { id: '600000000000000002', name: '📜𝗥𝗘𝗚𝗘𝗟𝗡' },
+        { id: '600000000000000003', name: '📢𝗨𝗣𝗗𝗔𝗧𝗘𝗦' },
+        { id: '600000000000000004', name: '🌐𝗦𝗘𝗥𝗩𝗘𝗥𝗔𝗗𝗥𝗘𝗦𝗦𝗘' },
+        { id: '600000000000000005', name: '🤖𝗕𝗘𝗙𝗘𝗛𝗟𝗘' },
+        { id: '600000000000000006', name: '📸𝗦𝗖𝗥𝗘𝗘𝗡𝗦𝗛𝗢𝗧𝗦' },
+      ];
+      expect(resolveCardChannels({}, fancy, [])).toEqual({
+        willkommen: '600000000000000001', regeln: '600000000000000002', updates: '600000000000000003',
+        adresse: '600000000000000004', befehle: '600000000000000005', screenshots: '600000000000000006',
+      });
+    });
+
     const CH = [
       { id: '500000000000000009', name: 'new-seeds' },
       { id: '500000000000000001', name: '👋willkommen' },
