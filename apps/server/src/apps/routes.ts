@@ -43,7 +43,7 @@ export function registerAppRoutes(
     const values = await engine.values(req.params.id);
     const fields = engine.catalog().find((c) => c.id === req.params.id)?.fields ?? [];
     return fields
-      .filter((f) => values[f.key] !== undefined && values[f.key] !== '')
+      .filter((f) => !f.hideValue && values[f.key] !== undefined && values[f.key] !== '')
       .map((f) => ({ key: f.key, label: f.label, value: String(values[f.key]), secret: f.type === 'secret' }));
   });
 

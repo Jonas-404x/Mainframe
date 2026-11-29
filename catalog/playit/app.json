@@ -1,0 +1,10 @@
+{
+  "id": "playit",
+  "name": "playit.gg",
+  "description": "Öffentliche Adresse für deinen Minecraft-Server, ohne Portfreigabe am Router. Eingerichtet wird sie im Minecraft-Tab unter Internet.",
+  "icon": "globe",
+  "fields": [
+    { "key": "secretKey", "label": "playit-Schlüssel", "type": "secret", "required": true, "hideValue": true }
+  ],
+  "ports": []
+}

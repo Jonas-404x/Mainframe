@@ -1,5 +1,5 @@
 import {
-  Archive, Blocks, CalendarClock, FolderOpen, Gauge, Globe2, MessageCircle, Palette, Pickaxe, Play, RotateCw,
+  Archive, Blocks, CalendarClock, FolderOpen, Gauge, Globe2, MessageCircle, Radio, Palette, Pickaxe, Play, RotateCw,
   Server, SlidersHorizontal, Square, SquareTerminal, Users, type LucideIcon,
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type ComponentType } from 'react';
@@ -18,6 +18,7 @@ import { PropertiesPage } from './minecraft/PropertiesPage.tsx';
 import { SoftwarePage } from './minecraft/SoftwarePage.tsx';
 import { WorldsPage } from './minecraft/WorldsPage.tsx';
 import { DiscordPage } from './minecraft/DiscordPage.tsx';
+import { InternetPage } from './minecraft/InternetPage.tsx';
 import { PlayersPage } from './minecraft/PlayersPage.tsx';
 import '../components/minecraft/minecraft.css';
 
@@ -48,6 +49,7 @@ export const MC_NAV: { group: string; items: NavItem[] }[] = [
     { path: 'aussehen', label: 'Aussehen', icon: Palette, page: AppearancePage },
     { path: 'eigenschaften', label: 'Eigenschaften', icon: SlidersHorizontal, page: PropertiesPage },
     { path: 'software', label: 'Software', icon: Server, page: SoftwarePage },
+    { path: 'internet', label: 'Internet', icon: Radio, page: InternetPage },
     { path: 'discord', label: 'Discord', icon: MessageCircle, page: DiscordPage },
   ] },
 ];

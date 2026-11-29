@@ -1,4 +1,4 @@
-import { Activity, Bell, Bot, Box, Film, House, KeyRound, Music, Pickaxe, Shield, type LucideIcon } from 'lucide-react';
+import { Activity, Bell, Bot, Box, Film, Globe, House, KeyRound, Music, Pickaxe, Shield, type LucideIcon } from 'lucide-react';
 import type { AppIconName } from '@mainframe/shared';
 
 const icons: Record<AppIconName, LucideIcon> = {
@@ -12,6 +12,7 @@ const icons: Record<AppIconName, LucideIcon> = {
   key: KeyRound,
   bell: Bell,
   house: House,
+  globe: Globe,
 };
 
 export function AppIcon({ name, size = 24 }: { name: string; size?: number }) {

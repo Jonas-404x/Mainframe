@@ -1,0 +1,9 @@
+services:
+  playit:
+    image: ghcr.io/playit-cloud/playit-agent:latest
+    # Host-Netz: der Tunnel erreicht den Minecraft-Server unter 127.0.0.1.
+    network_mode: host
+    environment:
+      SECRET_KEY: "${field.secretKey}"
+    volumes:
+      - "${app.dataDir}:/var/lib/playit"

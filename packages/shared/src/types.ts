@@ -78,6 +78,8 @@ export const catalogFieldSchema = z.object({
   required: z.boolean(),
   default: z.union([z.string(), z.number(), z.boolean()]).optional(),
   generate: z.literal('password').optional(),
+  /** Wert nie an den Browser zurückgeben (z. B. ein fremder Zugangsschlüssel). */
+  hideValue: z.boolean().optional(),
 });
 
 export const catalogPortSchema = z.object({
@@ -90,7 +92,7 @@ export const catalogPortSchema = z.object({
 });
 
 /** Symbole, die Katalog-Apps benutzen dürfen (die Weboberfläche kennt genau diese). */
-export const APP_ICONS = ['shield', 'box', 'pickaxe', 'music', 'bot', 'activity', 'film', 'key', 'bell', 'house'] as const;
+export const APP_ICONS = ['shield', 'box', 'pickaxe', 'music', 'bot', 'activity', 'film', 'key', 'bell', 'house', 'globe'] as const;
 export type AppIconName = (typeof APP_ICONS)[number];
 
 export const catalogAppSchema = z
@@ -460,6 +462,30 @@ export interface MinecraftBannedIp {
   ip: string;
   created: string | null;
   reason: string | null;
+}
+
+/** Ein Tunnel bei playit.gg, so wie Mainframe ihn zeigt. */
+export interface PlayitTunnel {
+  id: string;
+  name: string | null;
+  /** Adresse für Freunde, z. B. „wort.gl.joinmc.link“ oder „host:12345“. */
+  address: string;
+  minecraft: boolean;
+  local: string;
+  /** Zeigt auf den Minecraft-Port dieses Servers. */
+  pointsHere: boolean;
+  disabled: boolean;
+}
+
+export interface PlayitInfo {
+  installed: boolean;
+  state: AppState | null;
+  /** Fehler beim Fragen bei playit.gg (Schlüssel ungültig, offline …). */
+  error: string | null;
+  tunnels: PlayitTunnel[];
+  /** Tunnel, die playit.gg noch anlegt. */
+  pending: number;
+  gamePort: number;
 }
 
 export interface DiscordInfo {

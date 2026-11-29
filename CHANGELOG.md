@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Public address with playit.gg
+
+- **New page Internet** in the Minecraft tab: paste the key of a playit.gg agent once, Mainframe checks it with playit.gg and starts the agent as its own container
+- **The address for friends** shows up as soon as the tunnel exists on playit.gg, with a copy button and a button that puts it into the Discord address card
+- No port forwarding on the router, and your real IP stays hidden
+- The key stays on the server: it is never shown again, not on the Apps page either
+- Notes when the key is wrong, playit.gg cannot be reached, or a tunnel points to the wrong port
+
 ### New Spieler page
 
 - **Overview**: tiles for online players, all players, whitelist and bans; tabs for Alle, Online, Whitelist, Operatoren, Gebannt and Gebannte IPs; search by name or UUID and sorting; every player is a card with head, name and status
