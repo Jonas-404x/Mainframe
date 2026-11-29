@@ -1,0 +1,264 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDiscordBridge } from '../src/discord/bridge.ts';
+import type { DiscordBridge, DiscordConfig, DiscordStatus } from '../src/discord/bridge.ts';
+
+const mock = vi.hoisted(() => ({
+  instances: [] as any[], channels: new Map<string, any>(), loginFailure: false,
+  ready: true, options: undefined as any,
+}));
+vi.mock('discord.js', async () => {
+  const { EventEmitter } = await import('node:events');
+  return {
+    ChannelType: { GuildText: 0 },
+    GatewayIntentBits: { Guilds: 1, GuildMessages: 512, MessageContent: 32768 },
+    Events: { ClientReady: 'clientReady', MessageCreate: 'messageCreate', Error: 'error' },
+    Client: class extends EventEmitter {
+      user = { id: 'bot-placeholder' };
+      guilds = { fetch: vi.fn(async () => ({ channels: {
+        fetch: vi.fn(async (key: string) => mock.channels.get(key)),
+      } })) };
+      login = vi.fn(async () => {
+        if (mock.loginFailure) throw new Error('private diagnostic');
+        if (mock.ready) this.emit('clientReady');
+      });
+      destroy = vi.fn(async () => {});
+      constructor(options: unknown) { super(); mock.options = options; mock.instances.push(this); }
+    },
+  };
+});
+
+const config: DiscordConfig = {
+  token: 'token-placeholder', guildId: 'guild-placeholder',
+  statusChannelId: 'status-placeholder', chatChannelId: 'chat-placeholder',
+};
+const status: DiscordStatus = {
+  online: true, players: 1, max: 20, names: ['Player_Example'], version: 'test-version',
+};
+let bridge: DiscordBridge;
+let statusChannel: any;
+let chatChannel: any;
+let message: any;
+let webhook: any;
+let onChat: ReturnType<typeof vi.fn>;
+let log: ReturnType<typeof vi.fn>;
+const incoming = (overrides = {}) => ({
+  guildId: config.guildId, channelId: config.chatChannelId,
+  author: { bot: false, username: 'Discord_Example', globalName: null },
+  member: { displayName: 'Display_Example' }, content: 'hello', webhookId: null, system: false,
+  ...overrides,
+});
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2030-01-01T00:00:00Z'));
+  mock.instances = []; mock.channels.clear(); mock.loginFailure = false; mock.ready = true;
+  message = {
+    id: 'message-placeholder', author: { id: 'bot-placeholder' }, pinned: true, webhookId: null,
+    edit: vi.fn(async () => message),
+    pin: vi.fn(async () => { message.pinned = true; }),
+  };
+  webhook = { name: 'Mainframe', owner: { id: 'bot-placeholder' }, token: 'webhook-placeholder',
+    send: vi.fn(async () => {}) };
+  statusChannel = { type: 0, guildId: config.guildId,
+    permissionsFor: vi.fn(() => ({ has: () => true })),
+    messages: { fetchPins: vi.fn(async () => ({ items: [{ message }], hasMore: false })),
+      fetch: vi.fn(async () => message) }, send: vi.fn(async () => message) };
+  chatChannel = { type: 0, guildId: config.guildId,
+    permissionsFor: vi.fn(() => ({ has: () => true })),
+    fetchWebhooks: vi.fn(async () => [webhook]),
+    createWebhook: vi.fn(async () => webhook), send: vi.fn(async () => {}) };
+  mock.channels.set(config.statusChannelId, statusChannel);
+  mock.channels.set(config.chatChannelId, chatChannel);
+  onChat = vi.fn(); log = vi.fn();
+  bridge = createDiscordBridge(config, { onChatFromDiscord: onChat, log });
+});
+afterEach(async () => { await bridge.stop(); vi.useRealTimers(); });
+
+describe('Discord bridge', () => {
+  it('uses the required intents and reuses the pinned bot message', async () => {
+    await Promise.all([bridge.start(), bridge.start()]);
+    expect(mock.instances).toHaveLength(1);
+    expect(mock.options.intents).toEqual([1, 512, 32768]);
+    expect(mock.options.allowedMentions).toEqual({ parse: [] });
+    expect(statusChannel.messages.fetchPins).toHaveBeenCalledTimes(1);
+    expect(statusChannel.send).not.toHaveBeenCalled();
+    expect(message.edit.mock.calls[0][0].allowedMentions).toEqual({ parse: [] });
+  });
+  it('creates and pins exactly one status message', async () => {
+    statusChannel.messages.fetchPins.mockResolvedValue({ items: [], hasMore: false });
+    message.pinned = false;
+    await bridge.setStatus(status);
+    await bridge.start();
+    expect(statusChannel.send).toHaveBeenCalledTimes(1);
+    expect(message.pin).toHaveBeenCalledTimes(1);
+    expect(statusChannel.send.mock.calls[0][0].embeds[0].description).toContain('Players: 1/20');
+    expect(message.edit).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(message.edit).toHaveBeenCalledTimes(1);
+  });
+  it('paginates pins and ignores other bots', async () => {
+    const other = { ...message, author: { id: 'other-bot-placeholder' } };
+    statusChannel.messages.fetchPins
+      .mockResolvedValueOnce({ items: [{ message: other, pinnedAt: new Date(0) }], hasMore: true })
+      .mockResolvedValueOnce({ items: [{ message }], hasMore: false });
+    await bridge.start();
+    expect(statusChannel.messages.fetchPins).toHaveBeenCalledTimes(2);
+    expect(statusChannel.messages.fetchPins.mock.calls[1][0].before).toBe(new Date(0).toISOString());
+    expect(statusChannel.send).not.toHaveBeenCalled();
+  });
+  it('coalesces rapid statuses and snapshots caller data', async () => {
+    await bridge.start();
+    const next = { ...status, names: ['Player_Example'] };
+    const update = bridge.setStatus(next);
+    next.names.push('Mutated_Example');
+    await update;
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(message.edit).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(message.edit).toHaveBeenCalledTimes(2);
+    const body = message.edit.mock.calls[1][0].embeds[0].description;
+    expect(body).toContain('Online'); expect(body).toContain('Player_Example');
+    expect(body).toContain('test-version'); expect(body).not.toContain('Mutated_Example');
+    await bridge.setStatus({ ...status, players: 2 });
+    await bridge.setStatus({ ...status, players: 3 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(message.edit).toHaveBeenCalledTimes(3);
+    expect(message.edit.mock.calls[2][0].embeds[0].description).toContain('Players: 3/20');
+  });
+  it('creates only an owned usable webhook and sends capped mention-safe chat', async () => {
+    chatChannel.fetchWebhooks.mockResolvedValue([{ ...webhook, owner: { id: 'other-placeholder' } }]);
+    await bridge.start();
+    expect(chatChannel.createWebhook).toHaveBeenCalledWith({ name: 'Mainframe' });
+    await bridge.postChat({ player: 'Player/Example', text: '@everyone ' + 'x'.repeat(2500) });
+    const payload = webhook.send.mock.calls[0][0];
+    expect(payload.content).toHaveLength(2000);
+    expect(payload.allowedMentions).toEqual({ parse: [] });
+    expect(payload.username).toBe('Player/Example');
+    expect(payload.avatarURL).toBe('https://mc-heads.net/avatar/Player%2FExample/64');
+    await bridge.postChat({ player: 'Player_Example', text: '  ' });
+    expect(webhook.send).toHaveBeenCalledTimes(1);
+  });
+  it('forwards only human text in the configured guild and channel', async () => {
+    await bridge.start();
+    const client = mock.instances[0];
+    for (const item of [
+      incoming({ channelId: 'other-channel-placeholder' }), incoming({ guildId: 'other-guild-placeholder' }),
+      incoming({ author: { bot: true } }), incoming({ webhookId: 'webhook-placeholder' }),
+      incoming({ content: ' ' }), incoming({ system: true }),
+    ]) client.emit('messageCreate', item);
+    expect(onChat).not.toHaveBeenCalled();
+    client.emit('messageCreate', incoming({ content: 'x'.repeat(2500) }));
+    expect(onChat).toHaveBeenCalledWith({ author: 'Display_Example', text: 'x'.repeat(1999) + '…' });
+    onChat.mockImplementation(() => { throw new Error('callback diagnostic'); });
+    expect(() => client.emit('messageCreate', incoming())).not.toThrow();
+    expect(log).toHaveBeenCalledWith('Discord chat callback failed.');
+  });
+  it.each(['join', 'leave', 'death', 'advancement', 'start', 'stop'] as const)(
+    'posts a single capped line for %s', async kind => {
+      await bridge.start();
+      await bridge.postEvent({ kind, player: 'Player_Example', text: '@everyone\n' + 'x'.repeat(2200) });
+      const payload = chatChannel.send.mock.calls[0][0];
+      expect(payload.content.startsWith(`[${kind}] Player_Example: `)).toBe(true);
+      expect(payload.content).toHaveLength(2000);
+      expect(payload.content).not.toContain('\n');
+      expect(payload.allowedMentions).toEqual({ parse: [] });
+    },
+  );
+  it('stops timers, listeners and clients, then restarts without reposting', async () => {
+    await bridge.start(); await bridge.setStatus(status);
+    const first = mock.instances[0];
+    await Promise.all([bridge.stop(), bridge.stop()]);
+    expect(first.destroy).toHaveBeenCalledTimes(1);
+    expect(first.listenerCount('messageCreate')).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    await expect(bridge.postChat({ player: 'Player_Example', text: 'hello' })).rejects.toThrow('not running');
+    await expect(bridge.postEvent({ kind: 'start', text: 'hello' })).rejects.toThrow('not running');
+    await bridge.start();
+    expect(mock.instances).toHaveLength(2);
+    expect(statusChannel.messages.fetch).toHaveBeenCalledWith(message.id);
+    expect(statusChannel.messages.fetchPins).toHaveBeenCalledTimes(1);
+    expect(statusChannel.send).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(message.edit).toHaveBeenCalledTimes(2);
+  });
+  it('never replaces a deleted remembered status message', async () => {
+    await bridge.start(); await bridge.stop();
+    statusChannel.messages.fetch.mockRejectedValue(new Error('missing'));
+    await expect(bridge.start()).rejects.toThrow('start failed');
+    expect(statusChannel.send).not.toHaveBeenCalled();
+    expect(mock.instances[1].destroy).toHaveBeenCalledTimes(1);
+  });
+  it('retains the created message if pinning fails', async () => {
+    statusChannel.messages.fetchPins.mockResolvedValue({ items: [], hasMore: false });
+    message.pinned = false;
+    message.pin.mockRejectedValueOnce(new Error('permission'));
+    await expect(bridge.start()).rejects.toThrow('start failed');
+    await bridge.start();
+    expect(statusChannel.send).toHaveBeenCalledTimes(1);
+    expect(message.pin).toHaveBeenCalledTimes(2);
+  });
+  it('cleans up failed login and allows retry', async () => {
+    mock.loginFailure = true;
+    await expect(bridge.start()).rejects.toThrow('start failed');
+    expect(mock.instances[0].destroy).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    mock.loginFailure = false;
+    await bridge.start();
+  });
+  it('times out readiness and cleans up', async () => {
+    mock.ready = false;
+    const result = expect(bridge.start()).rejects.toThrow('start failed');
+    await vi.advanceTimersByTimeAsync(30_000); await result;
+    expect(mock.instances[0].destroy).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it('rejects invalid channels without posting', async () => {
+    chatChannel.type = 2;
+    await expect(bridge.start()).rejects.toThrow('start failed');
+    expect(statusChannel.send).not.toHaveBeenCalled();
+  });
+  it('refuses to create a duplicate when history permission is missing', async () => {
+    statusChannel.permissionsFor.mockReturnValue({ has: () => false });
+    await expect(bridge.start()).rejects.toThrow('start failed');
+    expect(statusChannel.messages.fetchPins).not.toHaveBeenCalled();
+    expect(statusChannel.send).not.toHaveBeenCalled();
+  });
+  it('waits for an in-flight status edit before stopping', async () => {
+    await bridge.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    let finish!: () => void;
+    message.edit.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    const update = bridge.setStatus(status);
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+    const stopped = bridge.stop();
+    expect(mock.instances[0].destroy).not.toHaveBeenCalled();
+    finish();
+    await Promise.all([update, stopped]);
+    expect(mock.instances[0].destroy).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it('returns generic send errors without leaking raw diagnostics', async () => {
+    await bridge.start();
+    webhook.send.mockRejectedValueOnce(new Error('private diagnostic'));
+    chatChannel.send.mockRejectedValueOnce(new Error('private diagnostic'));
+    await expect(bridge.postChat({ player: 'Player_Example', text: 'hello' }))
+      .rejects.toThrow('Discord chat send failed.');
+    await expect(bridge.postEvent({ kind: 'start', text: 'hello' }))
+      .rejects.toThrow('Discord event send failed.');
+  });
+  it('retries timer edit errors without duplicates or unhandled rejections', async () => {
+    await bridge.start(); await bridge.setStatus(status);
+    message.edit.mockRejectedValueOnce(new Error('REST failure'));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(log).toHaveBeenCalledWith('Discord status update failed; retry scheduled.');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(message.edit).toHaveBeenCalledTimes(3);
+    expect(statusChannel.send).not.toHaveBeenCalled();
+  });
+  it('caps the status embed and preserves Unicode boundaries', async () => {
+    await bridge.setStatus({ ...status, names: ['😀'.repeat(2000)] });
+    await bridge.start();
+    const text = message.edit.mock.calls[0][0].embeds[0].description;
+    expect(text.length).toBeLessThanOrEqual(2000);
+    expect(text.isWellFormed()).toBe(true);
+  });
+});
