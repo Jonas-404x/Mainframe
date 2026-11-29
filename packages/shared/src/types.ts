@@ -431,3 +431,15 @@ export interface MinecraftPlayerStats {
 export type MinecraftPlayerAction =
   | 'op' | 'deop' | 'whitelist-add' | 'whitelist-remove' | 'kick' | 'ban' | 'pardon'
   | 'lightning' | 'creeper' | 'ghast' | 'levitate' | 'tp';
+
+export interface DiscordInfo {
+  enabled: boolean;
+  guildId: string;
+  statusChannelId: string;
+  chatChannelId: string;
+  /** Der Token selbst verlässt den Server nie. */
+  hasToken: boolean;
+  /** off = ausgeschaltet, incomplete = es fehlt etwas, error = Verbindung ging nicht. */
+  state: 'off' | 'incomplete' | 'starting' | 'connected' | 'error';
+  error: string | null;
+}

@@ -28,7 +28,7 @@ export interface AppInspect {
 export interface DockerStatus {
   ping(): Promise<boolean>;
   containersByApp(): Promise<Map<string, { state: string; health?: Health }[]>>;
-  followLogs(appId: string, onLine: (line: string) => void): Promise<() => void>;
+  followLogs(appId: string, onLine: (line: string) => void, opts?: { tail?: number; onEnd?: () => void }): Promise<() => void>;
   /** CPU und RAM pro App (alle Container zusammen). */
   usage(): Promise<Map<string, { cpuPercent: number; memBytes: number }>>;
   /** Speicherbelegung wie `docker system df` (langsam). */
@@ -121,12 +121,12 @@ export function createDockerStatus(docker: Docker = new Docker()): DockerStatus 
       return { containers, logs: logs.slice(-50) };
     },
 
-    async followLogs(appId, onLine) {
+    async followLogs(appId, onLine, opts) {
       const list = await docker.listContainers({ all: true, filters: { label: [`${APP_LABEL}=${appId}`] } });
       const streams: NodeJS.ReadableStream[] = [];
       for (const c of list) {
         const container = docker.getContainer(c.Id);
-        const raw = (await container.logs({ follow: true, stdout: true, stderr: true, tail: 200 })) as NodeJS.ReadableStream;
+        const raw = (await container.logs({ follow: true, stdout: true, stderr: true, tail: opts?.tail ?? 200 })) as NodeJS.ReadableStream;
         const out = new PassThrough();
         docker.modem.demuxStream(raw, out, out);
         let buf = '';
@@ -136,6 +136,14 @@ export function createDockerStatus(docker: Docker = new Docker()): DockerStatus 
           buf = lines.pop() ?? '';
           for (const l of lines) onLine(l);
         });
+        // Ende des Stroms melden (Container gestoppt, Verbindung weg), damit man neu abonnieren kann.
+        if (opts?.onEnd) {
+          let ended = false;
+          const end = () => { if (!ended) { ended = true; opts.onEnd?.(); } };
+          raw.on('end', end);
+          raw.on('close', end);
+          raw.on('error', end);
+        }
         streams.push(raw);
       }
       return () => {

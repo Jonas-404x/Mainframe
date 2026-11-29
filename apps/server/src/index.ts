@@ -9,6 +9,7 @@ import { createStateStore } from './apps/state-store.ts';
 import { loadCatalog } from './catalog/loader.ts';
 import { loadConfig } from './config.ts';
 import { openDb } from './db.ts';
+import { registerDiscord } from './discord/routes.ts';
 import { createKioskStore } from './kiosk/store.ts';
 import { registerMinecraft } from './minecraft/routes.ts';
 
@@ -29,7 +30,7 @@ const minecraftRoutes = registerMinecraft(engine);
 // Schlüssel für den Server-Monitor: einmal anlegen, dann bleibt er (siehe docs/server-monitor.md).
 const kiosk = createKioskStore(db, config.dataRoot, (m) => console.warn(m));
 kiosk.ensureKey();
-const app = await buildApp({ config, db, engine, kiosk, plugins: [(a) => registerAdguardRoutes(a, engine), minecraftRoutes] });
+const app = await buildApp({ config, db, engine, kiosk, plugins: [(a) => registerAdguardRoutes(a, engine), minecraftRoutes, registerDiscord(engine, db)] });
 
 setInterval(() => db.deleteExpiredSessions(Date.now()), 60 * 60 * 1000).unref();
 

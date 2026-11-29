@@ -16,6 +16,7 @@
     "@fastify/websocket": "^11.3.7",
     "@mainframe/shared": "*",
     "bcryptjs": "^3.0.3",
+    "discord.js": "^14.28.1",
     "dockerode": "^4.0.12",
     "execa": "^9.6.1",
     "fastify": "^5.12.8",

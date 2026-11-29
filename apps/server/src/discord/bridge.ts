@@ -1,0 +1,209 @@
+import { Client, ChannelType, Events, GatewayIntentBits } from 'discord.js';
+import type { Message, TextChannel, Webhook } from 'discord.js';
+
+export interface DiscordConfig {
+  token: string; guildId: string; statusChannelId: string; chatChannelId: string;
+}
+export interface DiscordStatus {
+  online: boolean; players: number; max: number; names: string[]; version?: string;
+}
+export interface DiscordBridge {
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  setStatus(s: DiscordStatus): Promise<void>;
+  postChat(m: { player: string; text: string }): Promise<void>;
+  postEvent(e: { kind: 'join' | 'leave' | 'death' | 'advancement' | 'start' | 'stop';
+    player?: string; text: string }): Promise<void>;
+}
+
+const interval = 10_000;
+const mentions = () => ({ parse: [] as never[] });
+const shorten = (text: string, limit = 2000) => {
+  if (text.length <= limit) return text;
+  return text.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, '') + '…';
+};
+const line = (text: string) => text.replace(/[\r\n\u2028\u2029]+/g, ' ');
+
+export function createDiscordBridge(
+  config: DiscordConfig,
+  hooks: { onChatFromDiscord: (m: { author: string; text: string }) => void;
+    log?: (line: string) => void },
+): DiscordBridge {
+  const settings = { ...config };
+  let client: Client | undefined;
+  let chat: TextChannel | undefined;
+  let webhook: Webhook | undefined;
+  let message: Message | undefined;
+  let active = false;
+  let latest: DiscordStatus = { online: false, players: 0, max: 0, names: [] };
+  let dirty = true;
+  let lastEdit = -Infinity;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let tail = Promise.resolve();
+  const log = (text: string) => { try { hooks.log?.(text); } catch { /* Keep lifecycle intact. */ } };
+  // Serialize lifecycle and REST calls, including timer work.
+  const queue = (work: () => Promise<void>) => {
+    const result = tail.then(work);
+    tail = result.catch(() => {});
+    return result;
+  };
+  const payload = () => ({
+    allowedMentions: mentions(),
+    embeds: [{
+      title: 'Minecraft server',
+      color: latest.online ? 0x57f287 : 0xed4245,
+      description: shorten([
+        latest.online ? 'Online' : 'Offline',
+        `Players: ${latest.players}/${latest.max}`,
+        `Version: ${shorten(line(latest.version ?? 'Unknown'), 128)}`,
+        `Names: ${latest.names.length ? latest.names.map(line).join(', ') : 'None'}`,
+      ].join('\n')),
+    }],
+  });
+  const schedule = (delay: number) => {
+    if (timer || !active) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      void queue(flush).catch(() => {
+        log('Discord status update failed; retry scheduled.');
+        schedule(interval);
+      });
+    }, delay);
+    timer.unref?.();
+  };
+  async function flush() {
+    if (!active || !dirty || !message) return;
+    const remaining = lastEdit + interval - Date.now();
+    if (remaining > 0) { schedule(remaining); return; }
+    // Failed attempts also count towards the throttle.
+    lastEdit = Date.now();
+    await message.edit(payload());
+    lastEdit = Date.now();
+    dirty = false;
+  }
+  const receive = (m: Message) => {
+    if (!active || m.guildId !== settings.guildId || m.channelId !== settings.chatChannelId ||
+      m.author.bot || m.webhookId || m.system || !m.content.trim()) return;
+    try {
+      hooks.onChatFromDiscord({
+        author: shorten(line(m.member?.displayName ?? m.author.globalName ?? m.author.username), 80),
+        text: shorten(m.content),
+      });
+    } catch { log('Discord chat callback failed.'); }
+  };
+  async function cleanup() {
+    active = false;
+    if (timer) clearTimeout(timer);
+    timer = undefined;
+    const previous = client;
+    client = undefined;
+    chat = undefined;
+    webhook = undefined;
+    if (previous) {
+      previous.off(Events.MessageCreate, receive);
+      try { await previous.destroy(); } finally { previous.removeAllListeners(); }
+    }
+  }
+  return {
+    start: () => queue(async () => {
+      if (active) return;
+      const next = new Client({
+        intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent],
+        allowedMentions: mentions(),
+      });
+      client = next;
+      next.on(Events.Error, () => log('Discord client error.'));
+      let readyTimer: ReturnType<typeof setTimeout> | undefined;
+      let readyListener: () => void = () => {};
+      try {
+        const ready = new Promise<void>((resolve, reject) => {
+          readyListener = resolve;
+          next.once(Events.ClientReady, readyListener);
+          readyTimer = setTimeout(() => reject(new Error('Discord ready timeout.')), 30_000);
+        });
+        await Promise.all([ready, next.login(settings.token)]);
+        clearTimeout(readyTimer);
+        const guild = await next.guilds.fetch(settings.guildId);
+        const [statusChannel, chatChannel] = await Promise.all([
+          guild.channels.fetch(settings.statusChannelId), guild.channels.fetch(settings.chatChannelId),
+        ]);
+        if (statusChannel?.type !== ChannelType.GuildText || chatChannel?.type !== ChannelType.GuildText ||
+          statusChannel.guildId !== settings.guildId || chatChannel.guildId !== settings.guildId) {
+          throw new Error('Discord channels must be guild text channels.');
+        }
+        // Missing history permission can make pin discovery return an empty page.
+        if (!next.user || !statusChannel.permissionsFor(next.user)?.has(['ViewChannel', 'ReadMessageHistory']) ||
+          !chatChannel.permissionsFor(next.user)?.has(['ViewChannel', 'ReadMessageHistory'])) {
+          throw new Error('Discord channel history permission is required.');
+        }
+        chat = chatChannel;
+        const webhooks = await chat.fetchWebhooks();
+        webhook = webhooks.find(w => w.name === 'Mainframe' && w.owner?.id === next.user?.id && !!w.token)
+          ?? await chat.createWebhook({ name: 'Mainframe' });
+        if (message) {
+          // Never replace a remembered message, even if deleted remotely.
+          message = await statusChannel.messages.fetch(message.id);
+        } else {
+          let before: string | undefined;
+          do {
+            const pins = await statusChannel.messages.fetchPins({ limit: 50, ...(before ? { before } : {}) });
+            message = pins.items.find(p => p.message.author.id === next.user?.id && !p.message.webhookId)?.message;
+            if (message || !pins.hasMore || !pins.items.length) break;
+            before = pins.items[pins.items.length - 1]!.pinnedAt.toISOString();
+          } while (!message);
+        }
+        if (!message) {
+          message = await statusChannel.send(payload());
+          lastEdit = Date.now();
+          dirty = false;
+        }
+        if (!message.pinned) await message.pin();
+        active = true;
+        dirty = true;
+        next.on(Events.MessageCreate, receive);
+        await flush();
+        log('Discord bridge started.');
+      } catch {
+        await cleanup();
+        throw new Error('Discord bridge start failed. Check configuration, intents and permissions.');
+      } finally {
+        if (readyTimer) clearTimeout(readyTimer);
+        next.off(Events.ClientReady, readyListener);
+      }
+    }),
+    stop: () => queue(async () => {
+      await cleanup();
+      log('Discord bridge stopped.');
+    }),
+    setStatus: s => {
+      const snapshot = { ...s, names: [...s.names] };
+      return queue(async () => { latest = snapshot; dirty = true; await flush(); });
+    },
+    postChat: m => {
+      const snapshot = { ...m };
+      return queue(async () => {
+        if (!active || !webhook) throw new Error('Discord bridge is not running.');
+        if (!snapshot.text.trim()) return;
+        try {
+          await webhook.send({
+            content: shorten(snapshot.text), username: shorten(line(snapshot.player).trim() || 'Player', 80),
+            avatarURL: `https://mc-heads.net/avatar/${encodeURIComponent(snapshot.player)}/64`,
+            allowedMentions: mentions(),
+          });
+        } catch { throw new Error('Discord chat send failed.'); }
+      });
+    },
+    postEvent: e => {
+      const snapshot = { ...e };
+      return queue(async () => {
+        if (!active || !chat) throw new Error('Discord bridge is not running.');
+        try {
+          await chat.send({
+            content: shorten(`[${snapshot.kind}] ${snapshot.player ? line(snapshot.player) + ': ' : ''}${line(snapshot.text)}`),
+            allowedMentions: mentions(),
+          });
+        } catch { throw new Error('Discord event send failed.'); }
+      });
+    },
+  };
+}
