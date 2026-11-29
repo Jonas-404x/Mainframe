@@ -1,5 +1,6 @@
 import { defaultPrefs } from '@mainframe/shared';
 import { usePrefs } from '../../api/prefs.tsx';
+import { Select } from '../../components/Select.tsx';
 import { Choice, Group, Row, TextSetting, useSave } from './Row.tsx';
 
 const COMMON_ZONES = ['Europe/Berlin', 'Europe/Vienna', 'Europe/Zurich', 'Europe/London', 'Europe/Paris', 'Europe/Madrid', 'Europe/Rome', 'America/New_York', 'Asia/Tokyo', 'UTC'];
@@ -24,13 +25,7 @@ export function General() {
           <Choice label="Startseite" value={prefs.startPage} options={[{ value: '/', label: 'Übersicht' }, { value: '/apps', label: 'Apps' }]} onChange={(v) => void save({ startPage: v })} />
         </Row>
         <Row label="Zeitzone" id="set-tz" hint="Für Uhrzeiten in Protokollen und Ereignissen.">
-          <select id="set-tz" className="input" value={prefs.timeZone} onChange={(e) => void save({ timeZone: e.target.value })}>
-            {zones(prefs.timeZone).map((z) => (
-              <option key={z} value={z}>
-                {z.replaceAll('_', ' ')}
-              </option>
-            ))}
-          </select>
+          <Select id="set-tz" ariaLabel="Zeitzone" searchable value={prefs.timeZone} onChange={(v) => void save({ timeZone: v })} options={zones(prefs.timeZone).map((z) => ({ value: z, label: z.replaceAll('_', ' ') }))} />
         </Row>
       </Group>
     </div>

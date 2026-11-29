@@ -10,6 +10,7 @@ const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigat
 
 /** Bereich der Adresse, damit der Übergang nur beim Wechsel zwischen Bereichen läuft. */
 const section = (path: string) => '/' + (path.split('/')[1] ?? '');
+const WIDE = new Set(['/minecraft']);
 
 export function Shell({ children, header }: { children: ReactNode; header?: ReactNode }) {
   const location = useLocation();
@@ -41,7 +42,8 @@ export function Shell({ children, header }: { children: ReactNode; header?: Reac
         </div>
         {header}
         <ConnectionBanner />
-        <main className="content page-enter" key={section(location.pathname)}>
+        {/* Bereiche mit eigener Seitenleiste (Minecraft) nutzen die volle Breite: Leiste links, Inhalt mittig. */}
+        <main className={WIDE.has(section(location.pathname)) ? 'content content-wide page-enter' : 'content page-enter'} key={section(location.pathname)}>
           {children}
         </main>
       </div>

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { InstalledApp } from '@mainframe/shared';
 import { api, errorText, post } from '../api/client.ts';
 import { count, percent } from '../format.ts';
+import { Disclosure } from './Disclosure.tsx';
 import { webUiHref } from '../api/webUi.ts';
 
 interface AdguardStats {
@@ -88,14 +89,13 @@ export function AdGuardWidget({ app }: { app: InstalledApp }) {
         </p>
       )}
 
-      <details className="disclosure">
-        <summary>So richtest du es im Router ein</summary>
+      <Disclosure summary="So richtest du es im Router ein">
         <ol>
           <li>Gib dem Server im Router eine feste IP-Adresse (DHCP-Reservierung, bei der FritzBox unter Heimnetz → Netzwerk).</li>
           <li>Trag genau diese IP im Router als DNS-Server ein (FritzBox: Internet → Zugangsdaten → DNS-Server).</li>
           <li>Schalte am Handy das WLAN kurz aus und wieder ein. Fertig, die Werbung ist im ganzen Netz weg.</li>
         </ol>
-      </details>
+      </Disclosure>
     </section>
   );
 }

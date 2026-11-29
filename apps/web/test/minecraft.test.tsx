@@ -57,7 +57,9 @@ describe('Minecraft einrichten', () => {
     const { calls } = renderPage([]);
     const button = await screen.findByRole('button', { name: 'Server einrichten' });
     expect(button).toBeDisabled();
-    await screen.findByRole('option', { name: /26.3/ });
+    await user.click(screen.getByRole('button', { name: 'Version' }));
+    expect(await screen.findByRole('option', { name: /26.3.*neueste/ })).toHaveAttribute('aria-selected', 'true');
+    await user.keyboard('{Escape}');
     await user.click(screen.getByRole('checkbox', { name: /Minecraft-EULA/ }));
     expect(button).toBeEnabled();
     await user.click(button);

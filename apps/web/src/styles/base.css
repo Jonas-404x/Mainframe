@@ -77,6 +77,9 @@ a {
   margin: 0 auto;
   padding: var(--space-5) var(--space-4);
 }
+.content.content-wide {
+  max-width: none;
+}
 
 .page {
   display: flex;
@@ -521,21 +524,222 @@ a {
 
 /* ---------- Aufklappbereich ---------- */
 
-.disclosure summary {
-  cursor: pointer;
-  min-height: var(--tap);
+.disclosure-toggle {
   display: flex;
   align-items: center;
+  gap: var(--space-1);
+  min-height: var(--tap);
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--accent-text);
+  font: inherit;
   font-weight: 500;
+  cursor: pointer;
+  border-radius: var(--radius-s);
+}
+.disclosure-toggle:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+.disclosure-chevron {
+  flex: none;
+  transition: rotate 220ms var(--ease-out);
+}
+.disclosure[data-open] .disclosure-chevron {
+  rotate: 90deg;
+}
+/* Höhe weich von 0 auf Inhalt: Grid-Zeile 0fr → 1fr */
+.disclosure-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 260ms var(--ease-out),
+    opacity 200ms var(--ease-out);
+}
+.disclosure[data-open] .disclosure-body {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.disclosure-inner {
+  overflow: hidden;
+  min-height: 0;
 }
 .disclosure ol {
   margin: 0;
-  padding-left: var(--space-5);
+  padding: var(--space-1) 0 var(--space-1) var(--space-5);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   color: var(--text-secondary);
+}
+
+/* ---------- Auswahlliste (statt Browser-Dropdown) ---------- */
+
+.select {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+}
+.field .select,
+.select.select-block {
+  display: flex;
+}
+.select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 8.5rem;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-press) var(--ease-out),
+    scale var(--dur-press) var(--ease-out);
+}
+.select-trigger:hover:not(:disabled) {
+  border-color: rgb(255 255 255 / 0.18);
+}
+.select-trigger:active:not(:disabled) {
+  scale: 0.98;
+}
+.select-trigger:focus-visible,
+.select[data-open] .select-trigger {
+  outline: none;
+  border-color: var(--accent);
+}
+.select-trigger:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.select-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.select-chevron {
+  flex: none;
+  color: var(--text-secondary);
+  transition: rotate 200ms var(--ease-out);
+}
+.select[data-open] .select-chevron {
+  rotate: 180deg;
+}
+.select-pop {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 100%;
+  width: max-content;
+  max-width: min(22rem, 90vw);
+  padding: 4px;
+  border-radius: var(--radius-m);
+  border: 1px solid var(--separator);
+  background: var(--surface-raised);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+  transform-origin: top center;
+  animation: select-in 180ms var(--ease-out);
+}
+/* In Einstellungszeilen sitzt die Auswahl rechts: Liste rechtsbündig öffnen */
+.setting-control .select-pop {
+  left: auto;
+  right: 0;
+  transform-origin: top right;
+}
+.select-pop[data-up] {
+  top: auto;
+  bottom: calc(100% + 6px);
+  transform-origin: bottom center;
+}
+@keyframes select-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
+}
+.select-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 4px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-s);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+}
+.select-search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  outline: none;
+}
+.select-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 280px;
+  overflow-y: auto;
+  outline: none;
+  overscroll-behavior: contain;
+}
+.select-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 34px;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border-radius: var(--radius-s);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.select-option[data-active] {
+  background: var(--surface-hover);
+}
+.select-option[aria-selected='true'] {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.select-option-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.select-option-hint {
+  font-size: var(--text-small);
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+.select-check {
+  flex: none;
+}
+.select-empty {
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-secondary);
+  font-size: var(--text-small);
+}
+@media (pointer: coarse) {
+  .select-option {
+    min-height: var(--tap);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .select-pop {
+    animation: none;
+  }
+  .select-chevron,
+  .disclosure-chevron,
+  .disclosure-body,
+  .select-trigger {
+    transition: none;
+  }
 }
 
 /* ---------- Apps ---------- */
