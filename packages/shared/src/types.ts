@@ -429,8 +429,38 @@ export interface MinecraftPlayerStats {
 }
 
 export type MinecraftPlayerAction =
-  | 'op' | 'deop' | 'whitelist-add' | 'whitelist-remove' | 'kick' | 'ban' | 'pardon'
+  | 'op' | 'deop' | 'whitelist-add' | 'whitelist-remove' | 'kick' | 'ban' | 'pardon' | 'ban-ip'
+  | 'survival' | 'creative' | 'adventure' | 'spectator' | 'heal' | 'feed' | 'message'
   | 'lightning' | 'creeper' | 'ghast' | 'levitate' | 'tp';
+
+export type MinecraftGameMode = 'survival' | 'creative' | 'adventure' | 'spectator';
+
+/** Gesundheit & Co.: live per RCON, wenn online, sonst aus der Spielerdatei (Stand beim letzten Speichern). */
+export interface MinecraftPlayerVitals {
+  live: boolean;
+  /** 0 bis 20 (halbe Herzen) */
+  health: number | null;
+  /** 0 bis 20 */
+  food: number | null;
+  saturation: number | null;
+  xpLevel: number | null;
+  /** 0 bis 1, Fortschritt zum nächsten Level */
+  xpProgress: number | null;
+  gameMode: MinecraftGameMode | null;
+  dimension: string | null;
+}
+
+export interface MinecraftChatLine {
+  /** ISO-Zeit, wenn das Datum bekannt ist */
+  at: string | null;
+  text: string;
+}
+
+export interface MinecraftBannedIp {
+  ip: string;
+  created: string | null;
+  reason: string | null;
+}
 
 export interface DiscordInfo {
   enabled: boolean;

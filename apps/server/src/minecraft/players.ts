@@ -76,14 +76,39 @@ export function summarizeStats(text: string): MinecraftPlayerStats | null {
 }
 
 export const PLAYER_ACTIONS: readonly MinecraftPlayerAction[] = [
-  'op', 'deop', 'whitelist-add', 'whitelist-remove', 'kick', 'ban', 'pardon',
+  'op', 'deop', 'whitelist-add', 'whitelist-remove', 'kick', 'ban', 'pardon', 'ban-ip',
+  'survival', 'creative', 'adventure', 'spectator', 'heal', 'feed', 'message',
   'lightning', 'creeper', 'ghast', 'levitate', 'tp',
 ];
+
+/** Aktionen, die auch gehen, wenn der Spieler gerade nicht da ist. */
+export const OFFLINE_ACTIONS: readonly MinecraftPlayerAction[] = ['op', 'deop', 'whitelist-add', 'whitelist-remove', 'ban', 'pardon'];
+
+/** Nachricht an einen Spieler: eine Zeile, ohne Steuerzeichen, höchstens 256 Zeichen. */
+export function cleanMessage(text: unknown): string | null {
+  if (typeof text !== 'string') return null;
+  const t = text.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim();
+  return t && t.length <= 256 ? t : null;
+}
 
 /** Feste Befehle je Aktion. Der Client schickt nie selbst einen Befehl. */
 export function actionCommands(action: MinecraftPlayerAction, name: string, target?: string): string[] {
   if (!isPlayerName(name)) throw new MainframeError('invalid_input', 'Ungültiger Spielername.', 400);
   switch (action) {
+    case 'ban-ip': return [`ban-ip ${name} Von Mainframe gebannt`];
+    case 'survival':
+    case 'creative':
+    case 'adventure':
+    case 'spectator':
+      return [`gamemode ${action} ${name}`];
+    case 'heal': return [`effect give ${name} minecraft:instant_health 1 10 true`];
+    case 'feed': return [`effect give ${name} minecraft:saturation 1 20 true`];
+    case 'message': {
+      const text = cleanMessage(target);
+      if (!text) throw new MainframeError('invalid_input', 'Die Nachricht ist leer oder länger als 256 Zeichen.', 400);
+      // JSON-Text: der Inhalt bleibt Text, egal was drinsteht.
+      return [`tellraw ${name} ${JSON.stringify([{ text: '[Mainframe] ', color: 'gold' }, { text, color: 'white' }])}`];
+    }
     case 'op': return [`op ${name}`];
     case 'deop': return [`deop ${name}`];
     case 'whitelist-add': return [`whitelist add ${name}`];

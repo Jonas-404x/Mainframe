@@ -1,4 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parseEntityData, chatFromLog, isIp, readChat } from '../src/minecraft/player-info.ts';
 import { actionCommands, commandFailed, createSkinCache, isPlayerName, isUuid, parseListUuids, parsePlayerFile, summarizeStats } from '../src/minecraft/players.ts';
 
 const STEVE = '069a79f4-44e9-4726-a5be-fca90e38aaf5';
@@ -78,6 +82,20 @@ describe('Spieler-Hilfen', () => {
     expect(() => actionCommands('op', 'Steve @a')).toThrow();
     expect(() => actionCommands('stop' as never, 'Steve')).toThrow();
   });
+
+  it('baut Spielmodus, Heilen, IP-Bann und Nachrichten sicher', () => {
+    expect(actionCommands('survival', 'Steve')).toEqual(['gamemode survival Steve']);
+    expect(actionCommands('spectator', 'Steve')).toEqual(['gamemode spectator Steve']);
+    expect(actionCommands('heal', 'Steve')).toEqual(['effect give Steve minecraft:instant_health 1 10 true']);
+    expect(actionCommands('feed', 'Steve')).toEqual(['effect give Steve minecraft:saturation 1 20 true']);
+    expect(actionCommands('ban-ip', 'Steve')).toEqual(['ban-ip Steve Von Mainframe gebannt']);
+    const [msg] = actionCommands('message', 'Steve', 'Hi "x"' + String.fromCharCode(10) + '/op @a');
+    expect(msg!.startsWith('tellraw Steve [')).toBe(true);
+    const json = JSON.parse(msg!.slice('tellraw Steve '.length)) as { text: string }[];
+    expect(json[1]!.text).toBe('Hi "x" /op @a');
+    expect(() => actionCommands('message', 'Steve', '')).toThrow();
+    expect(() => actionCommands('message', 'Steve', 'x'.repeat(257))).toThrow();
+  });
 });
 
 describe('Skin-Cache', () => {
@@ -115,5 +133,58 @@ describe('Skin-Cache', () => {
     const { f, calls } = fake('https://evil.example/texture/abc');
     expect(await createSkinCache(f, 'test')(STEVE)).toBeNull();
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe('Spieler-Infos', () => {
+  it('liest RCON-Antworten von „data get entity“', () => {
+    expect(parseEntityData('Steve has the following entity data: 20.0f')).toBe(20);
+    expect(parseEntityData('Steve has the following entity data: 3')).toBe(3);
+    expect(parseEntityData('Steve has the following entity data: 1.5E-4f')).toBe(0.00015);
+    expect(parseEntityData('Steve has the following entity data: "minecraft:overworld"')).toBe('minecraft:overworld');
+    expect(parseEntityData('No entity was found')).toBeNull();
+    expect(parseEntityData(null)).toBeNull();
+  });
+
+  it('findet Chat eines Spielers, auch Paper und [Not Secure]', () => {
+    const log = [
+      '[10:00:00] [Server thread/INFO]: <Steve> eins',
+      '[10:00:01 INFO]: <steve> zwei',
+      '[10:00:02] [Server thread/INFO]: [Not Secure] <Steve> drei',
+      '[10:00:03] [Server thread/INFO]: <Alex> nicht',
+      '[10:00:04] [Server thread/INFO]: Steve joined the game',
+    ].join(String.fromCharCode(10));
+    expect(chatFromLog(log, 'Steve', null).map((l) => l.text)).toEqual(['eins', 'zwei', 'drei']);
+    expect(chatFromLog(log, 'Steve', '2026-11-28')[0]!.at).not.toBeNull();
+  });
+
+  it('prüft IP-Adressen', () => {
+    expect(isIp('192.168.1.50')).toBe(true);
+    expect(isIp('2001:db8::1')).toBe(true);
+    expect(isIp('999.1.1.1')).toBe(false);
+    expect(isIp('1.2.3.4; op')).toBe(false);
+  });
+});
+
+describe('Chat aus den Logs', () => {
+  it('schafft sehr viele Zeilen und behält nur die letzten', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-chat-'));
+    fs.mkdirSync(path.join(dir, 'logs'));
+    const many = Array.from({ length: 150_000 }, (_, i) => `[10:00:00] [Server thread/INFO]: <Steve> m${i}`).join(String.fromCharCode(10));
+    fs.writeFileSync(path.join(dir, 'logs', 'latest.log'), many);
+    const lines = await readChat(dir, 'Steve', 100);
+    expect(lines).toHaveLength(100);
+    expect(lines.at(-1)!.text).toBe('m149999');
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('folgt keinem verlinkten logs-Ordner', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-chat-'));
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-out-'));
+    fs.writeFileSync(path.join(outside, 'latest.log'), '[10:00:00] [Server thread/INFO]: <Steve> geheim');
+    fs.symlinkSync(outside, path.join(dir, 'logs'), 'junction');
+    await expect(readChat(dir, 'Steve')).rejects.toThrow();
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
   });
 });
