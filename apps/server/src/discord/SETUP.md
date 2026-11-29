@@ -42,7 +42,8 @@ it forwards callback text into Minecraft using its own integration.
 | View Channel | Yes | Yes |
 | Read Message History | Yes, required to discover pins | Yes |
 | Send Messages | Yes | Yes, for event lines |
-| Embed Links | Yes | Not required |
+| Embed Links | Yes | Yes, for event cards (falls back to plain text) |
+| Attach Files | Yes, for the server icon (left out without it) | Not required |
 | Pin Messages | Yes | Not required |
 | Manage Webhooks | Not required | Yes, to find/create the webhook |
 

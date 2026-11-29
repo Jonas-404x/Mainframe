@@ -1,10 +1,12 @@
+import path from 'node:path';
 import type { AppEngine } from '../apps/engine.ts';
+import { readRegular } from '../minecraft/files.ts';
 import { MINECRAFT_ID } from '../minecraft/logic.ts';
-import { parseList } from '../minecraft/props.ts';
+import { parseList, parseProperties } from '../minecraft/props.ts';
 import { parseListUuids } from '../minecraft/players.ts';
 import { createDiscordBridge, type DiscordBridge, type DiscordConfig } from './bridge.ts';
-import { discordTellraw, parseMcLine, type McEvent } from './mclog.ts';
-import type { DiscordConfigStore } from './settings.ts';
+import { discordTellraw, motdToAnsi, parseMcLine, type McEvent } from './mclog.ts';
+import type { DiscordConfigStore, DiscordEvents } from './settings.ts';
 
 export type DiscordState = 'off' | 'incomplete' | 'starting' | 'connected' | 'error';
 
@@ -24,13 +26,22 @@ export interface DiscordServiceDeps {
   log?: (line: string) => void;
 }
 
+/** Ganze Sätze für die Ereignis-Zeilen in Discord. */
 const EVENT_TEXT: Record<'join' | 'leave' | 'advancement' | 'start' | 'stop', (e: McEvent) => string> = {
-  join: () => 'ist beigetreten',
-  leave: () => 'hat den Server verlassen',
-  advancement: (e) => `hat den Fortschritt [${'text' in e ? e.text : ''}] erzielt`,
-  start: () => 'Der Server ist gestartet.',
-  stop: () => 'Der Server fährt herunter.',
+  join: (e) => `${'player' in e ? e.player : ''} ist beigetreten`,
+  leave: (e) => `${'player' in e ? e.player : ''} hat den Server verlassen`,
+  advancement: (e) => `${'player' in e ? e.player : ''} hat den Fortschritt [${'text' in e ? e.text : ''}] erzielt`,
+  start: () => 'Der Server ist gestartet',
+  stop: () => 'Der Server fährt herunter',
 };
+
+/** Welcher Schalter in den Einstellungen gilt für welches Ereignis. */
+const TOGGLE: Record<McEvent['type'], keyof DiscordEvents> = {
+  chat: 'chat', join: 'join', leave: 'leave', death: 'death', advancement: 'advancement', start: 'startStop', stop: 'startStop',
+};
+
+const MAX_ICON = 256 * 1024;
+const MAX_PROPS = 1024 * 1024;
 
 export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
   const make = deps.createBridge ?? createDiscordBridge;
@@ -45,6 +56,7 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
   let unfollow: (() => void) | null = null;
   let followedStart: string | null = null;
   const online = new Set<string>();
+  let lastOnline: number | null = null;
   // Nach einem Fehler höchstens alle 5 Minuten neu versuchen (falscher Token soll Discord nicht fluten).
   const RETRY_MS = 5 * 60 * 1000;
   let failedAt = 0;
@@ -72,10 +84,11 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
     if (!e || !bridge || state !== 'connected') return;
     if (e.type === 'join') online.add(e.player);
     if (e.type === 'leave') online.delete(e.player);
+    if (e.type === 'join' || e.type === 'leave' || e.type === 'stop') void serial(pushStatus).catch(() => log('Discord: Status ging nicht'));
+    if (!deps.config.get().events[TOGGLE[e.type]]) return;
     if (e.type === 'chat') send(bridge.postChat({ player: e.player, text: e.text }));
     else if (e.type === 'death') send(bridge.postEvent({ kind: 'death', player: e.player, text: e.text }));
     else send(bridge.postEvent({ kind: e.type, player: 'player' in e ? e.player : undefined, text: EVENT_TEXT[e.type](e) }));
-    if (e.type === 'join' || e.type === 'leave' || e.type === 'stop') void serial(pushStatus).catch(() => log('Discord: Status ging nicht'));
   };
 
   const unfollowLogs = () => {
@@ -93,8 +106,29 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
     const names = listOut ? parseListUuids(listOut).map((p) => p.name) : [];
     online.clear();
     for (const n of names) online.add(n);
-    const version = app ? (await deps.engine.values(MINECRAFT_ID).catch(() => ({}) as Record<string, string>)).version : undefined;
-    await bridge.setStatus({ online: running && counts !== null, players: counts?.online ?? 0, max: counts?.max ?? 0, names, version: version || undefined });
+    const isOnline = running && counts !== null;
+    // Wann zuletzt online: nur aus diesem Lauf von Mainframe bekannt.
+    if (isOnline) lastOnline = Date.now();
+    const values = app ? await deps.engine.values(MINECRAFT_ID).catch(() => ({}) as Record<string, string>) : ({} as Record<string, string>);
+    const dir = app ? deps.engine.appDataDir(MINECRAFT_ID) : null;
+    const propsBuf = dir ? await readRegular(path.join(dir, 'server.properties'), MAX_PROPS).catch(() => null) : null;
+    const icon = dir ? await readRegular(path.join(dir, 'server-icon.png'), MAX_ICON).catch(() => null) : null;
+    const motd = propsBuf ? parseProperties(propsBuf.toString('utf8')).get('motd') ?? '' : '';
+    const info = isOnline ? await deps.engine.inspect(MINECRAFT_ID).catch(() => null) : null;
+    const started = info?.containers.find((c) => c.startedAt)?.startedAt;
+    await bridge.setStatus({
+      online: isOnline,
+      players: counts?.online ?? 0,
+      max: counts?.max ?? 0,
+      names,
+      version: values.version || undefined,
+      serverType: values.serverType === 'PAPER' ? 'Paper' : values.serverType ? 'Fabric' : undefined,
+      serverName: deps.config.get().serverName,
+      motdAnsi: motd ? motdToAnsi(motd) : undefined,
+      startedAt: started ? Date.parse(started) : null,
+      lastOnline: isOnline ? null : lastOnline,
+      icon,
+    });
   }
 
   async function syncLogs() {
@@ -145,6 +179,7 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
         void (async () => {
           if ((await minecraft())?.state !== 'running') return;
           if (at !== gen || bridge === null) return;
+          if (!deps.config.get().events.discordToGame) return;
           await rcon(discordTellraw(m.author, m.text));
         })().catch(() => {});
       },

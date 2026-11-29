@@ -7,7 +7,7 @@ import { mockApi } from './mock-api.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
-const base: DiscordInfo = { enabled: false, guildId: '', statusChannelId: '', chatChannelId: '', hasToken: false, state: 'off', error: null };
+const base: DiscordInfo = { enabled: false, guildId: '', statusChannelId: '', chatChannelId: '', serverName: '', events: { chat: true, discordToGame: true, join: true, leave: true, death: true, advancement: true, startStop: true }, hasToken: false, state: 'off', error: null };
 
 describe('Discord-Seite', () => {
   it('speichert den Token und zeigt ihn danach nicht mehr', async () => {
@@ -45,5 +45,39 @@ describe('Discord-Seite', () => {
     render(<DiscordPage />);
     expect(await screen.findByText('Keine Verbindung')).toBeInTheDocument();
     expect(screen.getByText('Discord bridge start failed.')).toBeInTheDocument();
+  });
+});
+
+describe('Discord-Seite: Nachrichten und Name', () => {
+  it('schaltet einzelne Nachrichten und speichert den Servernamen', async () => {
+    const user = userEvent.setup();
+    const calls = mockApi({
+      'GET /api/discord': () => ({ json: base }),
+      'PUT /api/discord': (b) => {
+        const body = b as Partial<DiscordInfo>;
+        return { json: { ...base, ...body, events: { ...base.events, ...body.events } } };
+      },
+    });
+    render(<DiscordPage />);
+    await user.click(await screen.findByRole('switch', { name: 'Tode' }));
+    await waitFor(() => expect(calls.some((c) => JSON.stringify(c.body ?? null) === '{"events":{"death":false}}')).toBe(true));
+    await user.type(screen.getByLabelText('Servername'), 'Jonas Craft');
+    await user.click(screen.getByRole('button', { name: 'Speichern' }));
+    await waitFor(() => expect(calls.some((c) => (c.body as Record<string, string> | undefined)?.serverName === 'Jonas Craft')).toBe(true));
+  });
+});
+
+describe('Discord-Seite: Entwürfe', () => {
+  it('ein Schalter wirft nicht gespeicherte Eingaben nicht weg', async () => {
+    const user = userEvent.setup();
+    mockApi({
+      'GET /api/discord': () => ({ json: base }),
+      'PUT /api/discord': (b) => ({ json: { ...base, events: { ...base.events, ...(b as Partial<DiscordInfo>).events } } }),
+    });
+    render(<DiscordPage />);
+    await user.type(await screen.findByLabelText('Servername'), 'Entwurf');
+    await user.click(screen.getByRole('switch', { name: 'Tode' }));
+    await screen.findByText('Tode: aus.');
+    expect(screen.getByLabelText('Servername')).toHaveValue('Entwurf');
   });
 });

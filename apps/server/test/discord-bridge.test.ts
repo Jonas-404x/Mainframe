@@ -90,7 +90,7 @@ describe('Discord bridge', () => {
     await bridge.start();
     expect(statusChannel.send).toHaveBeenCalledTimes(1);
     expect(message.pin).toHaveBeenCalledTimes(1);
-    expect(statusChannel.send.mock.calls[0][0].embeds[0].description).toContain('Players: 1/20');
+    expect(JSON.stringify(statusChannel.send.mock.calls[0][0].embeds[0])).toContain('1 / 20');
     expect(message.edit).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(message.edit).toHaveBeenCalledTimes(1);
@@ -107,7 +107,7 @@ describe('Discord bridge', () => {
   });
   it('coalesces rapid statuses and snapshots caller data', async () => {
     await bridge.start();
-    const next = { ...status, names: ['Player_Example'] };
+    const next = { ...status, names: ['Player_Example', 'Second_Example'] };
     const update = bridge.setStatus(next);
     next.names.push('Mutated_Example');
     await update;
@@ -115,14 +115,14 @@ describe('Discord bridge', () => {
     expect(message.edit).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(message.edit).toHaveBeenCalledTimes(2);
-    const body = message.edit.mock.calls[1][0].embeds[0].description;
-    expect(body).toContain('Online'); expect(body).toContain('Player_Example');
+    const body = JSON.stringify(message.edit.mock.calls[1][0].embeds[0]);
+    expect(body).toContain('Server ist online'); expect(body).toContain('Second_Example');
     expect(body).toContain('test-version'); expect(body).not.toContain('Mutated_Example');
     await bridge.setStatus({ ...status, players: 2 });
     await bridge.setStatus({ ...status, players: 3 });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(message.edit).toHaveBeenCalledTimes(3);
-    expect(message.edit.mock.calls[2][0].embeds[0].description).toContain('Players: 3/20');
+    expect(JSON.stringify(message.edit.mock.calls[2][0].embeds[0])).toContain('3 / 20');
   });
   it('creates only an owned usable webhook and sends capped mention-safe chat', async () => {
     chatChannel.fetchWebhooks.mockResolvedValue([{ ...webhook, owner: { id: 'other-placeholder' } }]);
@@ -153,16 +153,44 @@ describe('Discord bridge', () => {
     expect(log).toHaveBeenCalledWith('Discord chat callback failed.');
   });
   it.each(['join', 'leave', 'death', 'advancement', 'start', 'stop'] as const)(
-    'posts a single capped line for %s', async kind => {
+    'posts a single capped embed line for %s', async kind => {
       await bridge.start();
       await bridge.postEvent({ kind, player: 'Player_Example', text: '@everyone\n' + 'x'.repeat(2200) });
       const payload = chatChannel.send.mock.calls[0][0];
-      expect(payload.content.startsWith(`[${kind}] Player_Example: `)).toBe(true);
-      expect(payload.content).toHaveLength(2000);
-      expect(payload.content).not.toContain('\n');
+      const author = payload.embeds[0].author;
+      expect(author.name.length).toBeLessThanOrEqual(256);
+      expect(author.name).not.toContain('\n');
+      expect(author.icon_url).toBe('https://mc-heads.net/avatar/Player_Example/64');
+      expect(payload.content).toBeUndefined();
       expect(payload.allowedMentions).toEqual({ parse: [] });
     },
   );
+  it('falls back to text and leaves the icon out when permissions are missing', async () => {
+    chatChannel.permissionsFor = vi.fn(() => ({ has: (p: unknown) => p !== 'EmbedLinks' }));
+    statusChannel.permissionsFor = vi.fn(() => ({ has: (p: unknown) => p !== 'AttachFiles' }));
+    await bridge.setStatus({ ...status, icon: Buffer.from([0x89, 0x50]) });
+    await bridge.start();
+    const edit = message.edit.mock.calls.at(-1)[0];
+    expect(edit.files).toBeUndefined();
+    expect(edit.embeds[0].thumbnail).toBeUndefined();
+    await bridge.postEvent({ kind: 'join', player: 'Player_Example', text: 'Player_Example ist beigetreten' });
+    expect(chatChannel.send.mock.calls[0][0]).toEqual({ content: 'Player_Example ist beigetreten', allowedMentions: { parse: [] } });
+  });
+  it('only edits the status message when something changed and attaches the icon', async () => {
+    await bridge.setStatus(status);
+    await bridge.start();
+    await vi.advanceTimersByTimeAsync(10_000);
+    const edits = message.edit.mock.calls.length;
+    await bridge.setStatus({ ...status });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(message.edit).toHaveBeenCalledTimes(edits);
+    const icon = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+    await bridge.setStatus({ ...status, icon });
+    await vi.advanceTimersByTimeAsync(10_000);
+    const last = message.edit.mock.calls.at(-1)[0];
+    expect(last.files[0].name).toBe('server-icon.png');
+    expect(last.embeds[0].thumbnail.url).toBe('attachment://server-icon.png');
+  });
   it('stops timers, listeners and clients, then restarts without reposting', async () => {
     await bridge.start(); await bridge.setStatus(status);
     const first = mock.instances[0];
@@ -257,8 +285,10 @@ describe('Discord bridge', () => {
   it('caps the status embed and preserves Unicode boundaries', async () => {
     await bridge.setStatus({ ...status, names: ['😀'.repeat(2000)] });
     await bridge.start();
-    const text = message.edit.mock.calls[0][0].embeds[0].description;
-    expect(text.length).toBeLessThanOrEqual(2000);
-    expect(text.isWellFormed()).toBe(true);
+    const fields = message.edit.mock.calls[0][0].embeds[0].fields as { value: any }[];
+    for (const f of fields) {
+      expect(f.value.length).toBeLessThanOrEqual(1024);
+      expect(f.value.isWellFormed()).toBe(true);
+    }
   });
 });
