@@ -44,6 +44,8 @@ import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import type { AppUsage, StatusReport } from '@mainframe/shared';
 import { registerShareRoutes } from './share/routes.ts';
+import { registerPowerRoutes } from './power/routes.ts';
+import { createRealPowerSystem, type PowerSystem } from './power/wol.ts';
 import { createShareService, type ShareService } from './share/service.ts';
 import { createRealShareSystem } from './share/system.ts';
 
@@ -94,6 +96,10 @@ export interface AppDeps {
   kiosk?: KioskStore;
   /** Netzwerkfreigabe (Tests). Standard: echtes Samba, nur auf dem Linux-Server aktiv. */
   share?: ShareService;
+  /** Wake-on-LAN, Neustart, Herunterfahren (Tests). */
+  power?: PowerSystem;
+  /** Verzögerung vor Neustart/Herunterfahren (Tests: 0). Standard 1000 ms. */
+  powerDelayMs?: number;
   /** Weitere Routen (z. B. AdGuard), die Zugriff auf Engine und Hub brauchen. */
   plugins?: ((app: FastifyInstance) => void | Promise<void>)[];
 }
@@ -137,6 +143,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   app.addHook('preClose', async () => hub.closeAll());
   registerPrefsRoutes(app, prefs, hub);
+  registerPowerRoutes(app, {
+    power: deps.power ?? createRealPowerSystem(process.platform === 'linux' && !deps.config.dev),
+    db: deps.db,
+    events,
+    delayMs: deps.powerDelayMs,
+  });
   registerShareRoutes(app, {
     share: deps.share ?? createShareService(createRealShareSystem(), { root: deps.config.shareRoot, mount: deps.config.shareMount }),
     db: deps.db,
