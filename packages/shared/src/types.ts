@@ -399,3 +399,35 @@ export interface MinecraftWorlds {
   old: MinecraftWorld[];
   seed: string;
 }
+
+export interface MinecraftPlayer {
+  name: string;
+  uuid: string;
+  online: boolean;
+  op: boolean;
+  whitelisted: boolean;
+  banned: boolean;
+  /** Letztes Speichern der Spielerdaten (meist beim Verlassen), ISO-Zeit. */
+  lastSeen: string | null;
+}
+
+export interface MinecraftPlayers {
+  /** false: Server aus, „online“ und Aktionen sind dann nicht verfügbar. */
+  running: boolean;
+  whitelistOn: boolean;
+  players: MinecraftPlayer[];
+}
+
+export interface MinecraftPlayerStats {
+  playTimeSeconds: number;
+  deaths: number;
+  mobKills: number;
+  playerKills: number;
+  jumps: number;
+  distanceKm: number;
+  blocksMined: number;
+}
+
+export type MinecraftPlayerAction =
+  | 'op' | 'deop' | 'whitelist-add' | 'whitelist-remove' | 'kick' | 'ban' | 'pardon'
+  | 'lightning' | 'creeper' | 'ghast' | 'levitate' | 'tp';

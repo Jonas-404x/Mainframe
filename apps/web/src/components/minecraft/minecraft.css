@@ -626,3 +626,124 @@ a.mc-nav-item:active {
     scale: none;
   }
 }
+
+/* ---------- Spieler ---------- */
+
+.mc-players {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mc-players li + li {
+  border-top: 1px solid var(--separator);
+}
+.mc-player-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--tap);
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-press) var(--ease-out);
+}
+.mc-player-row:hover {
+  background: var(--surface-hover);
+}
+.mc-player-row[aria-pressed='true'] {
+  background: var(--accent-soft);
+}
+.mc-player-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--space-2);
+  flex: 1;
+  min-width: 0;
+}
+.mc-player-name {
+  font-weight: 600;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mc-player-seen {
+  margin-left: auto;
+  white-space: nowrap;
+}
+/* Kopf aus dem 64×64-Skin: Gesicht bei (8,8), Hut-Ebene bei (40,8), je 8×8 Pixel. */
+.mc-player-head {
+  --s: 32px;
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--s);
+  height: var(--s);
+  border-radius: calc(var(--s) / 8);
+  background: var(--surface-hover);
+  color: var(--text-secondary);
+  font-weight: 600;
+  font-size: calc(var(--s) * 0.45);
+  overflow: hidden;
+}
+.mc-player-skin {
+  position: absolute;
+  inset: 0;
+  background-repeat: no-repeat;
+  background-size: calc(var(--s) * 8) auto, calc(var(--s) * 8) auto;
+  background-position: calc(var(--s) * -5) calc(var(--s) * -1), calc(var(--s) * -1) calc(var(--s) * -1);
+  image-rendering: pixelated;
+}
+.mc-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.mc-badge {
+  padding: 1px var(--space-2);
+  border-radius: 999px;
+  background: var(--surface-hover);
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mc-badge[data-tone='online'] {
+  color: var(--ok);
+}
+.mc-badge[data-tone='bad'] {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.mc-player-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+.mc-player-detail {
+  animation: mc-detail-in 250ms var(--ease-out);
+}
+@keyframes mc-detail-in {
+  from { opacity: 0; transform: translateY(4px) scale(0.99); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mc-player-detail { animation: none; }
+}
+.mc-sub {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+.mc-wrap {
+  align-items: center;
+  gap: var(--space-2);
+}
