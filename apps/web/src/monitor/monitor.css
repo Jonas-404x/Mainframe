@@ -141,6 +141,8 @@
 .mon-disks { display: flex; flex-direction: column; gap: 0.3em; margin-top: 0.4em; }
 .mon-disk { display: grid; grid-template-columns: 5em auto 1fr; gap: 0.6em; align-items: center; white-space: nowrap; }
 .mon-disk > span:last-child { text-align: right; }
+/* Lange Namen (z. B. eingebundene Ordner) abschneiden statt in den Balken zu laufen. */
+.mon-disk > span:first-child { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
 .mon-log { display: flex; flex-direction: column; overflow: hidden; }
 .mon-log div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.55; }
