@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../api/client.ts';
+import { Select } from '../Select.tsx';
 
 export type ServerType = 'FABRIC' | 'PAPER';
 export const MEMORY_CHOICES = ['2G', '3G', '4G', '5G', '6G'] as const;
@@ -44,31 +45,19 @@ export function VersionField({ value, onChange, minVersion }: { value: string; o
   const cut = minVersion && list ? list.indexOf(minVersion) : -1;
   const options = list ? (cut >= 0 ? list.slice(0, cut + 1) : list) : [value];
   return (
-    <label className="field">
-      <span>Version</span>
-      <select className="input" value={value} onChange={(e) => onChange(e.target.value)}>
-        {options.map((v, i) => (
-          <option key={v} value={v}>
-            {i === 0 && list ? `${v} (neueste)` : v}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="field">
+      <span aria-hidden="true">Version</span>
+      <Select ariaLabel="Version" value={value} onChange={onChange} searchable={options.length > 12} options={options.map((v, i) => ({ value: v, label: v, hint: i === 0 && list ? 'neueste' : undefined }))} />
+    </div>
   );
 }
 
 export function MemoryField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
-    <label className="field">
-      <span>RAM für Minecraft</span>
-      <select className="input" value={value} onChange={(e) => onChange(e.target.value)}>
-        {MEMORY_CHOICES.map((m) => (
-          <option key={m} value={m}>
-            {m.replace('G', ' GB')}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="field">
+      <span aria-hidden="true">RAM für Minecraft</span>
+      <Select ariaLabel="RAM für Minecraft" value={value} onChange={onChange} options={MEMORY_CHOICES.map((m) => ({ value: m, label: m.replace('G', ' GB') }))} />
+    </div>
   );
 }
 

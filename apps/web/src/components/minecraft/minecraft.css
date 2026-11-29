@@ -203,6 +203,13 @@
 @media (min-width: 768px) {
   .page.mc-panel {
     grid-template-columns: 224px minmax(0, 1fr);
+    column-gap: var(--space-6);
+  }
+  /* Inhalt in der freien Fläche mittig, so breit wie die anderen Seiten */
+  .mc-main {
+    width: 100%;
+    max-width: 960px;
+    margin-inline: auto;
   }
   .mc-side {
     position: sticky;

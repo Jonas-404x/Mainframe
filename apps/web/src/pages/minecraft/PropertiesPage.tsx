@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, ApiErrorException, errorText } from '../../api/client.ts';
+import { Select } from '../../components/Select.tsx';
 import { Group, Row, Switch } from '../settings/Row.tsx';
 import { useMinecraft } from './context.ts';
 
@@ -81,14 +82,10 @@ export function PropertiesPage() {
     <div className="stack">
       <Group title="Server-Eigenschaften" footer="Steht in server.properties. Wirkt nach einem Neustart.">
         <Row label="Spielmodus" id="mc-gamemode">
-          <select id="mc-gamemode" className="input" value={value('gamemode')} disabled={!saved || busy} onChange={(e) => set('gamemode', e.target.value)}>
-            {GAMEMODES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
+          <Select id="mc-gamemode" ariaLabel="Spielmodus" value={value('gamemode')} disabled={!saved || busy} onChange={(v) => set('gamemode', v)} options={GAMEMODES.map(([v, l]) => ({ value: v, label: l }))} />
         </Row>
         <Row label="Schwierigkeit" id="mc-difficulty">
-          <select id="mc-difficulty" className="input" value={value('difficulty')} disabled={!saved || busy} onChange={(e) => set('difficulty', e.target.value)}>
-            {DIFFICULTIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
+          <Select id="mc-difficulty" ariaLabel="Schwierigkeit" value={value('difficulty')} disabled={!saved || busy} onChange={(v) => set('difficulty', v)} options={DIFFICULTIES.map(([v, l]) => ({ value: v, label: l }))} />
         </Row>
         {NUMBERS.map((n) => (
           <Row key={n.key} label={n.label} hint={n.hint} id={`mc-${n.key}`}>
