@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Worlds: upload and switch
+
+- **Upload a world as .zip** on the Welten page, with a progress bar. Mainframe checks the archive (no paths outside the folder, no links, size limits, Java world only) and unpacks it into its own folder next to the others
+- **Play any world**: every world folder is listed with its in-game name and size; "Spielen" switches `level-name` and restarts the server briefly
+- Nothing is deleted or overwritten: an upload with a name that already exists gets a free name, and the previous world stays in the list
+
 ### Centred server description
 
 - **Linksbündig or Zentriert** on the Aussehen page: centred lines get the right number of spaces in front, measured with Minecraft's own letter widths (bold letters count wider), like on big servers such as GommeHD

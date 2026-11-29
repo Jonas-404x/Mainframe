@@ -394,6 +394,8 @@ export interface MinecraftStatus {
 export interface MinecraftWorld {
   name: string;
   size: number;
+  /** Name aus level.dat, so heißt die Welt im Spiel. */
+  label?: string | null;
 }
 
 export interface MinecraftWorlds {

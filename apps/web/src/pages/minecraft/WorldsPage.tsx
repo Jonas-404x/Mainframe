@@ -1,7 +1,7 @@
-import { Globe2, Sparkles } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
-import type { MinecraftWorlds } from '@mainframe/shared';
-import { api, errorText } from '../../api/client.ts';
+import { Globe2, Play, Sparkles, Upload } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import type { MinecraftWorld, MinecraftWorlds } from '@mainframe/shared';
+import { api, errorText, uploadFile } from '../../api/client.ts';
 import { Dialog } from '../../components/Dialog.tsx';
 import { size } from '../../format.ts';
 import { useMinecraft } from './context.ts';
@@ -11,6 +11,7 @@ export function WorldsPage() {
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  const [switching, setSwitching] = useState<MinecraftWorld | null>(null);
 
   const load = useCallback(() => {
     api<MinecraftWorlds>('/api/minecraft/worlds').then(setWorlds, (e) => setError(errorText(e)));
@@ -30,7 +31,8 @@ export function WorldsPage() {
         {worlds?.current ? (
           <div className="mc-world">
             <Globe2 aria-hidden="true" size={20} />
-            <span className="mc-world-name">{worlds.current.name}</span>
+            <span className="mc-world-name">{worlds.current.label ?? worlds.current.name}</span>
+            {worlds.current.label && worlds.current.label !== worlds.current.name && <span className="secondary small mono">{worlds.current.name}</span>}
             <span className="secondary small mc-num">{size(worlds.current.size)}</span>
             {worlds.seed && <span className="secondary small mono">Seed {worlds.seed}</span>}
           </div>
@@ -43,21 +45,46 @@ export function WorldsPage() {
 
       <section className="card stack" aria-labelledby="mc-old-title">
         <div>
-          <h2 id="mc-old-title">Alte Welten</h2>
-          <p className="hint">Mainframe löscht keine Welt. Alte Welten liegen als Ordner im Serverordner. Zurückholen kommt später.</p>
+          <h2 id="mc-old-title">Weitere Welten</h2>
+          <p className="hint">Mainframe löscht keine Welt. Jede liegt als eigener Ordner im Serverordner und lässt sich wieder spielen.</p>
         </div>
-        {worlds && worlds.old.length === 0 && <p className="hint">Noch keine.</p>}
+        {worlds && worlds.old.length === 0 && <p className="hint">Noch keine. Lade eine hoch oder erzeuge eine neue.</p>}
         {worlds && worlds.old.length > 0 && (
           <ul className="mc-mods">
             {worlds.old.map((w) => (
               <li key={w.name}>
-                <span className="mc-mod-name mono">{w.name}</span>
+                <span className="mc-world-entry">
+                  <span className="mc-mod-name">{w.label ?? w.name}</span>
+                  {w.label && w.label !== w.name && <span className="secondary small mono">{w.name}</span>}
+                </span>
                 <span className="secondary small mc-num">{size(w.size)}</span>
+                <button type="button" className="button" onClick={() => setSwitching(w)} aria-label={`${w.label ?? w.name} spielen`}>
+                  <Play aria-hidden="true" size={14} />
+                  Spielen
+                </button>
               </li>
             ))}
           </ul>
         )}
+        <WorldUpload
+          onDone={() => {
+            setDone(null);
+            load();
+          }}
+        />
       </section>
+
+      {switching && (
+        <SwitchWorldDialog
+          world={switching}
+          onClose={() => setSwitching(null)}
+          onDone={() => {
+            setDone(`Jetzt läuft ${switching.label ?? switching.name}. Die vorige Welt liegt bei den weiteren Welten.`);
+            setSwitching(null);
+            load();
+          }}
+        />
+      )}
 
       {creating && (
         <NewWorldDialog
@@ -113,6 +140,130 @@ function NewWorldDialog({ onClose, onDone }: { onClose: () => void; onDone: (arc
           </button>
           <button type="button" className="button button-primary" onClick={() => void create()} disabled={busy}>
             Neue Welt erzeugen
+          </button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Welt als .zip hochladen: mit Fortschritt, danach entpackt der Server sie in einen eigenen Ordner. */
+function WorldUpload({ onDone }: { onDone: () => void }) {
+  const [progress, setProgress] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [added, setAdded] = useState<string | null>(null);
+  const [over, setOver] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const busy = progress !== null;
+
+  async function upload(file: File | undefined) {
+    if (!file || busy) return;
+    setError(null);
+    setAdded(null);
+    if (!file.name.toLowerCase().endsWith('.zip')) {
+      setError('Nur .zip-Dateien gehen hier rein. Pack den Weltordner vorher als ZIP.');
+      return;
+    }
+    setProgress(0);
+    try {
+      const r = await uploadFile<{ name: string; label: string | null }>(`/api/minecraft/worlds/upload?file=${encodeURIComponent(file.name)}`, file, {
+        contentType: 'application/zip',
+        onProgress: setProgress,
+      });
+      setAdded(r.label ?? r.name);
+      onDone();
+    } catch (err) {
+      setError(errorText(err));
+    }
+    setProgress(null);
+  }
+
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setOver(false);
+    void upload(e.dataTransfer?.files?.[0]);
+  };
+
+  return (
+    <div className="stack">
+      <div
+        className="mc-drop"
+        data-testid="world-drop"
+        data-over={over}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={onDrop}
+      >
+        <Upload aria-hidden="true" size={22} />
+        <span className="mc-num">
+          {progress === null ? 'Welt als .zip hierher ziehen' : progress < 1 ? `Lädt hoch … ${Math.round(progress * 100)} %` : 'Wird entpackt …'}
+        </span>
+        <button type="button" className="button" onClick={() => input.current?.click()} disabled={busy}>
+          Datei auswählen
+        </button>
+        <input
+          ref={input}
+          type="file"
+          accept=".zip,application/zip"
+          hidden
+          aria-label="Welt auswählen"
+          onChange={(e) => {
+            void upload(e.target.files?.[0]);
+            e.target.value = '';
+          }}
+        />
+      </div>
+      {progress !== null && (
+        <div className="meter" role="progressbar" aria-label="Upload" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
+          {progress < 1 ? <div className="meter-fill" style={{ width: `${progress * 100}%` }} /> : <div className="meter-indeterminate" />}
+        </div>
+      )}
+      <p className="hint">Eine Java-Welt aus dem Ordner saves, als ZIP gepackt. Sie kommt dazu, die aktuelle Welt bleibt, wie sie ist.</p>
+      {added && <p className="small success" role="status">{added} ist da. Mit „Spielen“ wechselst du zu ihr.</p>}
+      {error && <p className="error small" role="alert">{error}</p>}
+    </div>
+  );
+}
+
+function SwitchWorldDialog({ world, onClose, onDone }: { world: MinecraftWorld; onClose: () => void; onDone: () => void }) {
+  const { app, reload, bumpEpoch } = useMinecraft();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const running = app.state === 'running' || app.state === 'restarting';
+  const name = world.label ?? world.name;
+
+  async function play() {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<{ started: boolean }>('/api/minecraft/world/switch', { method: 'POST', body: JSON.stringify({ name: world.name }) });
+      if (r.started) bumpEpoch();
+      void reload();
+      onDone();
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog title={`${name} spielen?`} onClose={busy ? () => {} : onClose}>
+      <div className="stack">
+        <p className="secondary">
+          Die aktuelle Welt bleibt erhalten und lässt sich später wieder spielen.
+          {running && ' Der Server stoppt dafür kurz und startet dann mit dieser Welt.'}
+        </p>
+        {busy && <p className="secondary" role="status">{running ? 'Server stoppt und speichert … das kann bis zu einer Minute dauern.' : 'Wird umgestellt …'}</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+        <div className="dialog-actions">
+          <button type="button" className="button" onClick={onClose} disabled={busy}>
+            Abbrechen
+          </button>
+          <button type="button" className="button button-primary" onClick={() => void play()} disabled={busy}>
+            Diese Welt spielen
           </button>
         </div>
       </div>

@@ -245,6 +245,57 @@ describe('Minecraft-Panel', () => {
     expect(await screen.findByText(/world-alt-2026-11-28-1200/)).toBeInTheDocument();
   });
 
+  it('Welt wechseln: zeigt den Namen aus dem Spiel und schickt den Ordner', async () => {
+    const user = userEvent.setup();
+    const worlds = { current: { name: 'world', size: 5_000_000, label: 'Hauptwelt' }, old: [{ name: 'Insel', size: 1_000, label: 'Meine Insel' }], seed: '' };
+    const { calls } = renderPage([running], {
+      'GET /api/minecraft/worlds': () => ({ json: worlds }),
+      'POST /api/minecraft/world/switch': () => ({ json: { started: true, current: 'Insel' } }),
+    }, '/minecraft/welten');
+    expect(await screen.findByText('Hauptwelt')).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Meine Insel spielen' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Die aktuelle Welt bleibt erhalten');
+    await user.click(within(dialog).getByRole('button', { name: 'Diese Welt spielen' }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/api/minecraft/world/switch')?.body).toEqual({ name: 'Insel' }));
+    expect(await screen.findByText(/Jetzt läuft Meine Insel/)).toBeInTheDocument();
+  });
+
+  it('Welt hochladen: nur ZIP, mit Fortschritt, meldet die neue Welt', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const sent: { url: string; type: string | null }[] = [];
+    class FakeXhr {
+      upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null } = { onprogress: null };
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      status = 0;
+      responseText = '';
+      withCredentials = false;
+      private url = '';
+      private type: string | null = null;
+      open(_m: string, url: string) { this.url = url; }
+      setRequestHeader(k: string, v: string) { if (k === 'content-type') this.type = v; }
+      send() {
+        sent.push({ url: this.url, type: this.type });
+        this.upload.onprogress?.({ lengthComputable: true, loaded: 5, total: 10 });
+        setTimeout(() => {
+          this.status = 200;
+          this.responseText = JSON.stringify({ name: 'Insel', label: 'Meine Insel' });
+          this.onload?.();
+        }, 10);
+      }
+    }
+    vi.stubGlobal('XMLHttpRequest', FakeXhr);
+    renderPage([running], {}, '/minecraft/welten');
+    const input = await screen.findByLabelText('Welt auswählen');
+    await user.upload(input, new File(['x'], 'notiz.txt', { type: 'text/plain' }));
+    expect(await screen.findByText(/Nur .zip-Dateien/)).toBeInTheDocument();
+    expect(sent).toEqual([]);
+    await user.upload(input, new File(['PK'], 'Meine Insel.zip', { type: 'application/zip' }));
+    expect(await screen.findByText(/Meine Insel ist da/)).toBeInTheDocument();
+    expect(sent).toEqual([{ url: '/api/minecraft/worlds/upload?file=Meine%20Insel.zip', type: 'application/zip' }]);
+  });
+
   it('Löschen mit Daten verlangt das Bestätigungswort', async () => {
     const user = userEvent.setup();
     const { calls } = renderPage([running], { 'DELETE /api/apps/minecraft': () => ({ status: 204 }) }, '/minecraft/software');

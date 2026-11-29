@@ -1218,3 +1218,11 @@ a.mc-nav-item:active {
   align-items: center;
   gap: var(--space-3);
 }
+
+/* Welten: Name im Spiel, darunter der Ordner */
+.mc-world-entry {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}

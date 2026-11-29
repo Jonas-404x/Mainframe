@@ -7,9 +7,14 @@ import { lanSubnet } from '../network/scanner.ts';
 import { createMinecraftPrepare, fetchReleases, MINECRAFT_ID } from './logic.ts';
 import { deleteMod, listMods, saveMod } from './mods.ts';
 import fs from 'node:fs/promises';
-import { atomicWrite, readInside, readRegular } from './files.ts';
+import { assertRealDir, atomicWrite, readInside, readRegular } from './files.ts';
 import { GAME_RULES, isPng64, parseGameRule, parseList, parseProperties, parseTps, updateProperties, validateGameRule, validateProperties, EDITABLE_PROPERTIES } from './props.ts';
-import { archiveWorld, listWorlds } from './worlds.ts';
+import { archiveWorld, chownTree, freeWorldName, listWorlds, WORLD_NAME, worldLabel } from './worlds.ts';
+import { DEFAULT_WORLD_LIMITS, extractWorld, WorldZipError } from './world-zip.ts';
+import { randomUUID } from 'node:crypto';
+import { createWriteStream } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
+import { Transform, type Readable } from 'node:stream';
 import { actionCommands, commandFailed, createSkinCache, isPlayerName, isUuid, listPlayers, OFFLINE_ACTIONS, parseListUuids, PLAYER_ACTIONS, readStats, safeLevelName } from './players.ts';
 import { isIp, liveVitals, readBannedIps, readChat } from './player-info.ts';
 import { playerVitals, readNbt } from './nbt.ts';
@@ -23,6 +28,9 @@ export interface MinecraftDeps {
 }
 
 const MAX_UPLOAD = 100 * 1024 * 1024;
+// Welt-ZIPs: groß, aber nicht unbegrenzt. Platz: ZIP plus entpackt (bis etwa dreifach).
+const MAX_WORLD_ZIP = 8 * 1024 ** 3;
+const WORLD_SPACE_FACTOR = 4;
 const MAX_ICON = 256 * 1024;
 const MAX_PROPS = 1024 * 1024;
 
@@ -283,6 +291,97 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
     });
 
     const levelName = async () => safeLevelName(parseProperties(await readProps()).get('level-name'));
+
+    // Welt wechseln: nur level-name ändern, keine Welt wird verschoben oder gelöscht.
+    app.post<{ Body: { name?: unknown } | undefined }>('/api/minecraft/world/switch', async (req) => {
+      const name = req.body?.name;
+      if (typeof name !== 'string' || !WORLD_NAME.test(name)) throw new MainframeError('invalid_input', 'Diesen Weltnamen kenne ich nicht.', 400);
+      await installedApp();
+      const dir = path.join(dataDir(), name);
+      const st = await fs.lstat(dir).catch(() => null);
+      if (!st?.isDirectory()) throw new MainframeError('not_found', 'Diese Welt gibt es nicht mehr.', 404);
+      if (!(await fs.lstat(path.join(dir, 'level.dat')).catch(() => null))?.isFile()) throw new MainframeError('invalid_input', 'In dem Ordner ist keine Welt (level.dat fehlt).', 400);
+      if (worldBusy) throw new MainframeError('busy', 'Gerade passiert schon etwas mit den Welten.', 409);
+      worldBusy = true;
+      try {
+        if ((await levelName()) === name) return { started: false, current: name };
+        app.insights?.userAction(MINECRAFT_ID, 'stop');
+        const { wasRunning } = await engine.withStopped(MINECRAFT_ID, async () => {
+          await writeProps({ 'level-name': name });
+          app.insights?.userAction(MINECRAFT_ID, 'start');
+        });
+        app.events?.add('info', `Minecraft: Welt gewechselt zu ${name}`);
+        return { started: wasRunning, current: name };
+      } finally {
+        worldBusy = false;
+        app.hub.broadcast({ type: 'apps', data: await engine.list().catch(() => []) });
+      }
+    });
+
+    // Hochladen und Entpacken passieren außerhalb des Datenordners in einem Ordner nur für root:
+    // der Minecraft-Prozess (UID 1000) kann dort nichts umbiegen. Erst fertig und mit Besitzer wird verschoben.
+    const stagingDir = () => path.join(path.dirname(dataDir()), '.mainframe-staging');
+    // Reste eines abgebrochenen Uploads (Neustart mittendrin) wegräumen.
+    void fs.rm(stagingDir(), { recursive: true, force: true }).catch(() => {});
+
+    // Welt hochladen: ZIP als Strom auf die Platte, sicher entpacken, als eigener Ordner ablegen.
+    app.register(async (scope) => {
+      scope.addContentTypeParser('application/zip', (_req, payload, done) => done(null, payload));
+      scope.put<{ Querystring: { file?: string } }>('/api/minecraft/worlds/upload', { bodyLimit: MAX_WORLD_ZIP }, async (req) => {
+        await installedApp();
+        const length = Number(req.headers['content-length']);
+        if (!Number.isFinite(length) || length <= 0) throw new MainframeError('invalid_input', 'Die Datei ist leer.', 400);
+        if (length > MAX_WORLD_ZIP) throw new MainframeError('too_large', 'Die Welt ist größer als 8 GB. So groß geht es nicht.', 413);
+        const base = dataDir();
+        await assertRealDir(base);
+        const fsInfo = await fs.statfs(base).catch(() => null);
+        if (fsInfo && fsInfo.bavail * fsInfo.bsize < length * WORLD_SPACE_FACTOR) {
+          throw new MainframeError('no_space', 'Auf dem Server ist nicht genug Platz für diese Welt.', 507);
+        }
+        if (worldBusy) throw new MainframeError('busy', 'Gerade passiert schon etwas mit den Welten.', 409);
+        worldBusy = true;
+        const id = randomUUID();
+        const staging = stagingDir();
+        const zip = path.join(staging, `${id}.zip`);
+        const tmp = path.join(staging, id);
+        try {
+          await fs.mkdir(staging, { recursive: true, mode: 0o700 });
+          await fs.chmod(staging, 0o700);
+          await assertRealDir(staging);
+          let seen = 0;
+          // Nicht mehr annehmen als angekündigt: schützt die Platte vor endlosen Uploads.
+          const cap = new Transform({
+            transform(chunk: Buffer, _enc, cb) {
+              seen += chunk.length;
+              if (seen > length || seen > MAX_WORLD_ZIP) cb(new MainframeError('too_large', 'Die Datei ist größer als angekündigt.', 413));
+              else cb(null, chunk);
+            },
+          });
+          await pipeline(req.body as Readable, cap, createWriteStream(zip, { flags: 'wx' }));
+          let levelLabel: string | null;
+          try {
+            // Entpackt nie mehr, als auf der Platte frei ist (1 GB bleibt übrig): schützt vor ZIP-Bomben.
+            const free = fsInfo ? fsInfo.bavail * fsInfo.bsize - length - 1024 ** 3 : DEFAULT_WORLD_LIMITS.maxTotalBytes;
+            levelLabel = (await extractWorld(zip, tmp, { ...DEFAULT_WORLD_LIMITS, maxTotalBytes: Math.max(0, Math.min(DEFAULT_WORLD_LIMITS.maxTotalBytes, free)) })).levelName;
+          } catch (err) {
+            if (err instanceof WorldZipError) throw new MainframeError('invalid_world', err.message, 400);
+            throw err;
+          }
+          const stem = typeof req.query.file === 'string' ? req.query.file.replace(/\.zip$/i, '') : '';
+          // Besitzer setzen, solange die Welt noch im geschützten Ordner liegt.
+          const owner = await fs.stat(base);
+          await chownTree(tmp, owner.uid, owner.gid).catch(() => app.events?.add('warn', 'Minecraft: Besitzer der neuen Welt ließ sich nicht setzen'));
+          const name = await freeWorldName(base, levelLabel ?? (stem || 'welt'));
+          await fs.rename(tmp, path.join(base, name));
+          app.events?.add('info', `Minecraft: Welt ${name} hochgeladen`);
+          return { name, label: await worldLabel(path.join(base, name)) };
+        } finally {
+          worldBusy = false;
+          await fs.rm(zip, { force: true }).catch(() => {});
+          await fs.rm(tmp, { recursive: true, force: true }).catch(() => {});
+        }
+      });
+    });
 
     app.get('/api/minecraft/players', async (): Promise<MinecraftPlayers> => {
       const me = await installedApp();
