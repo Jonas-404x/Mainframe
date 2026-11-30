@@ -711,6 +711,11 @@ describe('Minecraft Backups', () => {
     expect(body.lastError).toBeNull();
     expect(body.backups).toHaveLength(1);
     expect(body.backups[0]).toMatchObject({ world: 'world', kind: 'manuell' });
+    // Daten für die Seite: Plattengröße, Streifen mit heute als „ok“, Zeitplan aus.
+    expect(body.totalBytes).toBeGreaterThan(0);
+    expect(body.days).toHaveLength(14);
+    expect(body.days.at(-1).state).toBe('ok');
+    expect(body.nextBackupAt).toBeNull();
     const rcon = compose.calls.filter((c) => c.startsWith('exec')).map((c) => JSON.parse(c.slice('exec minecraft '.length))[1]);
     expect(rcon).toEqual(['save-off', 'save-all flush', 'save-on']);
     expect(fs.existsSync(path.join(place(mounted).dir, body.backups[0].name))).toBe(true);
@@ -761,6 +766,8 @@ describe('Minecraft Backups', () => {
     expect(ok.statusCode).toBe(200);
     const list = (await app.inject({ method: 'GET', url: '/api/minecraft/backups', headers: { cookie } })).json();
     expect(list.schedules).toEqual({ backup: { enabled: true, time: '04:00', keep: 3 }, restart: { enabled: false, time: '05:00' } });
+    expect(Date.parse(list.nextBackupAt)).toBeGreaterThan(Date.now() - 121 * 60_000);
+    expect(new Date(list.nextBackupAt).getHours()).toBe(4);
   });
 
   it('erklärt den letzten Absturz und lässt ihn ausblenden', async () => {

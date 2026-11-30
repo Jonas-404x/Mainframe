@@ -4,7 +4,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { backupDir, backupName, listBackups, parseBackupName, removeBackup, rotateBackups, worldFolders, writeBackupZip } from '../src/minecraft/backups.ts';
 import { extractWorld } from '../src/minecraft/world-zip.ts';
-import { dayKey, isDue, readSchedules, saveSchedules, markRun } from '../src/minecraft/schedules.ts';
+import { dayKey, isDue, nextRun, readSchedules, saveSchedules, markRun } from '../src/minecraft/schedules.ts';
+import { backupDays, readBackupLog, recordBackupRun } from '../src/minecraft/backup-log.ts';
 
 let root: string;
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-backup-')); });
@@ -115,5 +116,48 @@ describe('Zeitpläne', () => {
     expect(await readSchedules(root)).toEqual({
       backup: { enabled: true, time: '03:30', keep: 5 }, restart: { enabled: true, time: '05:15' }, lastRun: { backup: '2026-11-30' },
     });
+  });
+});
+
+describe('Nächstes Backup', () => {
+  it('heute, solange es noch kommt oder nachgeholt wird, sonst morgen', () => {
+    const at = (h: number, m = 0) => new Date(2026, 10, 30, h, m);
+    expect(nextRun(at(3), '04:00', undefined, 120)).toEqual(at(4));
+    expect(nextRun(at(5), '04:00', undefined, 120)).toEqual(at(5));
+    expect(nextRun(at(5), '04:00', '2026-11-30', 120)).toEqual(new Date(2026, 11, 1, 4, 0));
+    expect(nextRun(at(7), '04:00', undefined, 120)).toEqual(new Date(2026, 11, 1, 4, 0));
+    expect(nextRun(at(3), 'kaputt', undefined, 120)).toBeNull();
+  });
+});
+
+describe('Backup-Tagebuch', () => {
+  it('merkt sich ok und Fehler pro Tag, ok gewinnt', async () => {
+    const day = (d: number, h = 4) => new Date(2026, 10, d, h);
+    await recordBackupRun(root, false, day(28));
+    await recordBackupRun(root, false, day(29));
+    await recordBackupRun(root, true, day(29, 5));
+    await recordBackupRun(root, false, day(29, 6));
+    expect(await readBackupLog(root)).toEqual({ '2026-11-28': 'failed', '2026-11-29': 'ok' });
+  });
+
+  it('räumt Tage älter als 60 Tage weg und übersteht kaputte Dateien', async () => {
+    await recordBackupRun(root, true, new Date(2026, 7, 1));
+    await recordBackupRun(root, true, new Date(2026, 10, 30));
+    expect(Object.keys(await readBackupLog(root))).toEqual(['2026-11-30']);
+    fs.writeFileSync(path.join(root, 'mainframe-backup-log.json'), '{kaputt');
+    expect(await readBackupLog(root)).toEqual({});
+  });
+
+  it('baut 14 Tage, ältester zuerst; Zip-Dateien zählen als ok', () => {
+    const now = new Date(2026, 10, 30, 12);
+    const days = backupDays({ '2026-11-29': 'failed', '2026-11-20': 'ok' }, [
+      { name: 'x', world: 'world', kind: 'auto', at: new Date(2026, 10, 30, 4).toISOString(), bytes: 1 },
+    ], now);
+    expect(days).toHaveLength(14);
+    expect(days[0]!.day).toBe('2026-11-17');
+    expect(days.at(-1)).toEqual({ day: '2026-11-30', state: 'ok' });
+    expect(days.at(-2)).toEqual({ day: '2026-11-29', state: 'failed' });
+    expect(days.find((d) => d.day === '2026-11-20')!.state).toBe('ok');
+    expect(days.filter((d) => d.state === 'none')).toHaveLength(11);
   });
 });
