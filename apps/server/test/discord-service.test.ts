@@ -120,6 +120,33 @@ describe('Discord-Dienst', () => {
     expect(b.sent).toContainEqual({ kind: 'event', data: { kind: 'join', player: 'Alex', text: 'Alex ist beigetreten' } });
   });
 
+  it('leitet Chat aus Minecraft 26 mit Abzeichen weiter und der Chat-Schalter wirkt', async () => {
+    const config = createDiscordConfig(db);
+    config.update({ enabled: true, ...IDS });
+    config.setToken(TOKEN);
+    const e = fakeEngine({ running: true });
+    const b = fakeBridge();
+    const svc = createDiscordService({ engine: e.engine, config, createBridge: b.create });
+    await svc.restart();
+    const chats = () => b.sent.filter((x) => x.kind === 'chat').map((x) => (x.data as { text: string }).text);
+    e.line('[20:40:46] [Server thread/INFO]: System chat: [Admin] Alex joined the game');
+    e.line('[20:40:56] [Server thread/INFO]: <[Admin] Steve> eins');
+    await flush();
+    expect(b.sent).toContainEqual({ kind: 'chat', data: { player: 'Steve', uuid: STEVE, text: 'eins' } });
+    expect(b.sent).toContainEqual({ kind: 'event', data: { kind: 'join', player: 'Alex', text: 'Alex ist beigetreten' } });
+    // Schalter aus (wie auf der Discord-Seite): danach kein Chat mehr.
+    config.update({ events: { chat: false } });
+    await svc.restart();
+    e.line('[20:42:00] [Server thread/INFO]: <[Admin] Steve> zwei');
+    await flush();
+    expect(chats()).toEqual(['eins']);
+    config.update({ events: { chat: true } });
+    await svc.restart();
+    e.line('[20:42:06] [Server thread/INFO]: <[Admin] Steve> drei');
+    await flush();
+    expect(chats()).toEqual(['eins', 'drei']);
+  });
+
   it('/bescheid merkt sich Spieler und schreibt eine Direktnachricht beim Beitreten', async () => {
     const config = createDiscordConfig(db);
     config.update({ enabled: true, ...IDS, serverName: 'Unser Server', events: { ...DISCORD_EVENT_DEFAULTS, join: false } });

@@ -27,6 +27,23 @@ describe('Minecraft-Log lesen', () => {
     expect(parseMcLine('[19:22:01] [Server thread/INFO]: Steve lost connection: You were killed by lag', online)).toBeNull();
   });
 
+  it('liest Minecraft 26 mit „System chat:“ und Abzeichen vor dem Namen', () => {
+    const L = '[20:40:56] [Server thread/INFO]: ';
+    expect(parseMcLine(`${L}<[Admin] Steve> hallo du`, online)).toEqual({ type: 'chat', player: 'Steve', text: 'hallo du' });
+    expect(parseMcLine(`${L}[Not Secure] <[VIP] Alex> moin`, online)).toEqual({ type: 'chat', player: 'Alex', text: 'moin' });
+    expect(parseMcLine(`${L}System chat: Steve joined the game`, new Set())).toEqual({ type: 'join', player: 'Steve' });
+    expect(parseMcLine(`${L}System chat: [Admin] Steve joined the game`, new Set())).toEqual({ type: 'join', player: 'Steve' });
+    expect(parseMcLine(`${L}System chat: [Admin] Steve left the game`, online)).toEqual({ type: 'leave', player: 'Steve' });
+    expect(parseMcLine(`${L}System chat: [Admin] Steve was slain by Zombie`, online)).toEqual({ type: 'death', player: 'Steve', text: 'Steve was slain by Zombie' });
+    expect(parseMcLine(`${L}System chat: Alex fell from a high place`, online)).toEqual({ type: 'death', player: 'Alex', text: 'Alex fell from a high place' });
+    // Befehlsrückmeldungen sind keine Ereignisse.
+    expect(parseMcLine(`${L}System chat: [Rcon: Added [Admin] Steve to team [mf_abc123]]`, online)).toBeNull();
+    expect(parseMcLine(`${L}System chat: [Steve: Set own game mode to Creative Mode]`, online)).toBeNull();
+    expect(parseMcLine(`${L}System chat: [Rcon: Stopping the server]`, online)).toBeNull();
+    // Ein Abzeichen ohne „System chat:“ macht aus /say keinen falschen Beitritt.
+    expect(parseMcLine(`${L}[Alex] Steve joined the game`, new Set())).toBeNull();
+  });
+
   it('ignoriert alles andere', () => {
     expect(parseMcLine('[19:22:01] [Server thread/INFO]: Preparing spawn area: 83%', online)).toBeNull();
     expect(parseMcLine('irgendwas', online)).toBeNull();

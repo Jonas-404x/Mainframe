@@ -9,7 +9,12 @@ export type McEvent =
 const PREFIX = /^\[[^\]]+\](?: \[[^\]]*\/INFO\])?: (.*)$/;
 // Java-Namen, dazu Bedrock über Floodgate mit Punkt davor.
 const NAME = '([.]?[A-Za-z0-9_]{1,16})';
-const CHAT = new RegExp(`^(?:\\[Not Secure\\] )?<${NAME}> (.+)$`);
+// Abzeichen als Team-Präfix (z. B. „[Admin] “) steht im Log vor dem Namen; zurück kommt immer der nackte Name.
+const BADGE = '(?:\\[[^\\[\\]]{1,16}\\] )?';
+// Minecraft 26 schreibt Systemmeldungen (Beitreten, Verlassen, Tode) mit „System chat: “ davor.
+const SYSTEM = /^System chat: (.*)$/;
+const CHAT = new RegExp(`^(?:\\[Not Secure\\] )?<${BADGE}${NAME}> (.+)$`);
+const LEADING_BADGE = new RegExp(`^${BADGE}`);
 const JOIN = new RegExp(`^${NAME} joined the game$`);
 const LEAVE = new RegExp(`^${NAME} left the game$`);
 const ADV = new RegExp(`^${NAME} has (?:made the advancement|completed the challenge|reached the goal) \\[(.+)\\]$`);
@@ -19,9 +24,11 @@ const DEATH = /^ (?:(?:was|were) (?:slain|shot|killed|blown up|fireballed|pummel
 export function parseMcLine(line: string, online: ReadonlySet<string>): McEvent | null {
   const m = PREFIX.exec(line.trim());
   if (!m) return null;
-  const msg = m[1];
   let r: RegExpExecArray | null;
-  if ((r = CHAT.exec(msg))) return r[2].trim() ? { type: 'chat', player: r[1], text: r[2].trim() } : null;
+  if ((r = CHAT.exec(m[1]))) return r[2].trim() ? { type: 'chat', player: r[1], text: r[2].trim() } : null;
+  const sys = SYSTEM.exec(m[1]);
+  // Das Abzeichen nur bei Systemmeldungen abschneiden: dort steht vorne immer ein Spielername.
+  const msg = sys ? sys[1].replace(LEADING_BADGE, '') : m[1];
   if ((r = JOIN.exec(msg))) return { type: 'join', player: r[1] };
   if ((r = LEAVE.exec(msg))) return { type: 'leave', player: r[1] };
   if ((r = ADV.exec(msg))) return { type: 'advancement', player: r[1], text: r[2] };
