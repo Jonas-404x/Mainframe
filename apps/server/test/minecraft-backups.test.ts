@@ -123,7 +123,7 @@ describe('Nächstes Backup', () => {
   it('heute, solange es noch kommt oder nachgeholt wird, sonst morgen', () => {
     const at = (h: number, m = 0) => new Date(2026, 10, 30, h, m);
     expect(nextRun(at(3), '04:00', undefined, 120)).toEqual(at(4));
-    expect(nextRun(at(5), '04:00', undefined, 120)).toEqual(at(4));
+    expect(nextRun(at(5), '04:00', undefined, 120)).toEqual(at(5));
     expect(nextRun(at(5), '04:00', '2026-11-30', 120)).toEqual(new Date(2026, 11, 1, 4, 0));
     expect(nextRun(at(7), '04:00', undefined, 120)).toEqual(new Date(2026, 11, 1, 4, 0));
     expect(nextRun(at(3), 'kaputt', undefined, 120)).toBeNull();

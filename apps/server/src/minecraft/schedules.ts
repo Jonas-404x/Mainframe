@@ -45,7 +45,8 @@ export function nextRun(now: Date, time: string, lastRun: string | undefined, wi
   if (!m) return null;
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Number(m[1]), Number(m[2]));
   const ranToday = lastRun === dayKey(now);
-  if (!ranToday && now.getTime() - today.getTime() <= windowMin * 60_000) return today;
+  // Überfällig, aber noch im Zeitfenster: läuft gleich, also nicht in der Vergangenheit anzeigen.
+  if (!ranToday && now.getTime() - today.getTime() <= windowMin * 60_000) return today < now ? now : today;
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, Number(m[1]), Number(m[2]));
 }
 
