@@ -12,7 +12,7 @@ describe('Navigation', () => {
     );
     const nav = screen.getByRole('navigation', { name: 'Hauptnavigation' });
     const links = within(nav).getAllByRole('link');
-    expect(links.map((l) => l.textContent)).toEqual(['Übersicht', 'Dienste', 'Apps', 'Minecraft', 'Dateien', 'Einstellungen']);
+    expect(links.map((l) => l.textContent)).toEqual(['Übersicht', 'Aktivität', 'Dienste', 'Apps', 'Minecraft', 'Dateien', 'Einstellungen']);
     expect(within(nav).getByRole('link', { name: 'Apps' })).toHaveAttribute('aria-current', 'page');
     expect(within(nav).getByRole('link', { name: 'Übersicht' })).not.toHaveAttribute('aria-current');
   });

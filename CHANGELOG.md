@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Activity timeline
+
+- **New sidebar item "Aktivität"**: one timeline of everything that happened on the server, newest first and grouped by day (Heute, Gestern, then the date). Each entry has an icon, a short sentence, the time and a link to the right page
+- Shows apps started, stopped, crashed or restarted by themselves, Minecraft players joining and leaving, backups, new devices on the network, internet outages and their end, services going down and up, and logins (also failed ones)
+- **Filter chips** per category, more entries load while you scroll, and new entries appear live
+- Reads the stores Mainframe already keeps (app history, service checks, internet probes, devices, login log, backup files), so older events show up right away. Only Minecraft joins are new: they are kept for 30 days. Nothing of it reaches the server monitor
+
 ### Lino, the Mainframe mascot
 
 - **Lino**, a pixel penguin, sits on the overview and shows with his mood how the server is doing: happy when everything runs, stressed on warnings, sad on a problem, angry when several things break or an app keeps crashing

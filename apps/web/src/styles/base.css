@@ -122,7 +122,7 @@ a {
 }
 .nav ul {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(7, 1fr);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2407,6 +2407,141 @@ select.input {
   white-space: nowrap;
 }
 
+/* ---------- Aktivität ---------- */
+
+.nav-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 767px) {
+  .nav-link {
+    font-size: 0.6875rem;
+    padding: 0 2px;
+  }
+  /* Sieben Einträge: lange Namen bekommen unten ein kürzeres Etikett (der Name für Screenreader bleibt). */
+  .nav-label[data-short] {
+    font-size: 0;
+  }
+  .nav-label[data-short]::after {
+    content: attr(data-short);
+    font-size: 0.6875rem;
+  }
+}
+.activity-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.chip {
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border-radius: 999px;
+  border: 1px solid var(--separator);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-small);
+  font-weight: 500;
+  cursor: pointer;
+}
+.chip:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.chip[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.chip:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 1px;
+}
+.activity-days {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+.activity-day h2 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-small);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.activity-list {
+  margin: 0;
+  padding: var(--space-1) 0;
+  list-style: none;
+}
+.activity-list li + li {
+  border-top: 1px solid var(--separator);
+}
+.activity-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--tap);
+  padding: var(--space-2) var(--space-4);
+  color: var(--text);
+  text-decoration: none;
+}
+a.activity-row:hover {
+  background: var(--surface-hover);
+}
+.activity-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+}
+.activity-ok {
+  color: var(--ok);
+}
+.activity-warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.activity-bad {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.activity-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.activity-time {
+  color: var(--text-secondary);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+.activity-more {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-5) 0;
+}
+@media (max-width: 767px) {
+  /* Chips in einer Zeile zum Wischen statt drei Zeilen hoch. */
+  .chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: 0 calc(-1 * var(--space-4));
+    padding: 0 var(--space-4);
+  }
+  .chip {
+    flex: none;
 /* Lino, das Maskottchen auf der Übersicht */
 .lino {
   display: flex;

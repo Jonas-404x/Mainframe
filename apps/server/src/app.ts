@@ -47,6 +47,10 @@ import { registerShareRoutes } from './share/routes.ts';
 import { registerPowerRoutes } from './power/routes.ts';
 import { createRealPowerSystem, type PowerSystem } from './power/wol.ts';
 import { createShareService, type ShareService } from './share/service.ts';
+import { createActivityFeed, type ActivityFeed } from './activity/feed.ts';
+import { registerActivityRoutes } from './activity/routes.ts';
+import { appSource, cachedNames, deviceSource, internetSource, loginSource, serviceSource } from './activity/sources.ts';
+import { createNetStore } from './internet/store.ts';
 import { createRealShareSystem } from './share/system.ts';
 import { registerFilesRoutes } from './files/routes.ts';
 import { createFilesService, type FilesService } from './files/service.ts';
@@ -57,6 +61,8 @@ declare module 'fastify' {
     prefs: PrefsStore;
     events: EventLog;
     insights: Insights;
+    /** Zeitleiste „Aktivität“; Plugins (Minecraft) melden hier eigene Quellen an. */
+    activity: ActivityFeed;
     /** Werte des Heimservers für Plugins (z. B. Discord-Kanäle). */
     mainframeSystem?: { stats: () => Promise<SystemStats>; services: () => Promise<ServiceStatus[]> };
   }
@@ -106,6 +112,8 @@ export interface AppDeps {
   power?: PowerSystem;
   /** Verzögerung vor Neustart/Herunterfahren (Tests: 0). Standard 1000 ms. */
   powerDelayMs?: number;
+  /** Bündelung der Live-Meldung „activity“ (Tests: 0). Standard 1000 ms. */
+  activityDebounceMs?: number;
   /** Weitere Routen (z. B. AdGuard), die Zugriff auf Engine und Hub brauchen. */
   plugins?: ((app: FastifyInstance) => void | Promise<void>)[];
 }
@@ -135,6 +143,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const events = deps.events ?? createEventLog();
   app.decorate('events', events);
   events.onAdd((data) => hub.broadcast({ type: 'event', data }));
+  // Aktivität: liest die vorhandenen Speicher; das Protokoll dient nur als Auslöser für die Live-Meldung.
+  const activity = createActivityFeed({ debounceMs: deps.activityDebounceMs });
+  app.decorate('activity', activity);
+  activity.onChange(() => hub.broadcast({ type: 'activity' }));
+  events.onAdd(() => activity.notify());
   const kiosk = deps.kiosk ?? createKioskStore(deps.db, deps.config.dataRoot, (m) => app.log.warn(m));
   registerAuthGuard(app, deps.db, kiosk);
   // Nach Abmelden/Passwortwechsel offene Live-Verbindungen ohne gültige Session trennen.
@@ -202,6 +215,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const statusSources: StatusSources = { db: deps.db, prefs, engine: deps.engine, stats: recentStats, services: services.list, internetOnline: internet.online, devices: devices.list };
   const aiConfig = createAiConfig(deps.db);
   const insightsStore = createInsightsStore(deps.db);
+  // Abstürze und Neustarts landen nur im App-Verlauf, nicht im Protokoll: auch dort Bescheid geben.
+  const addAppEvent = insightsStore.addEvent;
+  insightsStore.addEvent = (e) => {
+    addAppEvent(e);
+    activity.notify();
+  };
+  const appNames = cachedNames(async () => new Map((deps.engine ? await deps.engine.list() : []).map((a) => [a.id, a.name] as const)));
+  activity.register(appSource(deps.db, appNames));
+  activity.register(serviceSource(deps.db, cachedNames(async () => new Map((await services.list()).map((s) => [s.id, s.name] as const)))));
+  activity.register(internetSource(createNetStore(deps.db)));
+  activity.register(deviceSource(deps.db));
+  activity.register(loginSource(deps.db));
+  registerActivityRoutes(app, activity);
   // Offene Browser bekommen die Übersicht neu, sobald es KI-Texte, Vorfälle oder Hinweise gibt.
   let pushing = false;
   // Letzte Übersicht für den Server-Monitor: der fragt alle 10 s, neu gebaut wird sie höchstens alle 30 s.
