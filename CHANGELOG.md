@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: Minecraft chat reaches Discord again
+
+- Minecraft 26 logs system messages with a `System chat:` prefix, and player badges (team prefixes like `[Admin]`) now show up in front of the name, both in chat (`<[Admin] Steve> hi`) and in join, leave and death lines. The log reader didn't recognise these lines, so chat, joins, leaves and deaths no longer reached Discord, the join history stayed empty, and the "Chat aus Minecraft" switch seemed to do nothing
+- The reader now accepts both forms and always passes on the bare player name; command feedback like `[Rcon: …]` is still ignored
+- Tests cover the new log lines and that the chat switch turns forwarding off and on again
+
 ### Richer Minecraft backups page
 
 - **Stats row**: number of backups, their total size, the last backup and when the next scheduled one runs (or "Aus" with a link to the schedules)
