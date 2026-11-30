@@ -714,6 +714,9 @@ describe('Minecraft Backups', () => {
     const rcon = compose.calls.filter((c) => c.startsWith('exec')).map((c) => JSON.parse(c.slice('exec minecraft '.length))[1]);
     expect(rcon).toEqual(['save-off', 'save-all flush', 'save-on']);
     expect(fs.existsSync(path.join(place(mounted).dir, body.backups[0].name))).toBe(true);
+    // Das Backup steht auch in der Aktivität.
+    const act = (await app.inject({ method: 'GET', url: '/api/activity?cats=backups', headers: { cookie } })).json();
+    expect(act.entries.map((e: { text: string }) => e.text)).toEqual(['Backup der Welt world (von Hand)']);
 
     // Wiederherstellen legt eine eigene Welt an, die alte bleibt.
     const restore = await app.inject({ method: 'POST', url: `/api/minecraft/backups/${body.backups[0].name}/restore`, headers: { cookie } });

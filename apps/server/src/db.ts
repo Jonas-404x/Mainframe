@@ -134,6 +134,14 @@ export function openDb(filePath: string): Db {
       UPDATE settings SET value = '6' WHERE key = 'schema_version';
     `);
   }
+  // Version 7: Beitritte und Abgänge auf dem Minecraft-Server (für die Aktivität, 30 Tage).
+  if (version < 7) {
+    migrate(`
+      CREATE TABLE IF NOT EXISTS mc_joins (at INTEGER NOT NULL, player TEXT NOT NULL, kind TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS mc_joins_at ON mc_joins (at);
+      UPDATE settings SET value = '7' WHERE key = 'schema_version';
+    `);
+  }
   const addStat = db.prepare('INSERT OR REPLACE INTO stats_history (at, cpu, memory, rx, tx, temp) VALUES (?, ?, ?, ?, ?, ?)');
   const queryStat = db.prepare(`
     SELECT CAST((at - :from) * :n / :span AS INTEGER) AS b, AVG(at) AS at, AVG(cpu) AS cpu, AVG(memory) AS memory,

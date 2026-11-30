@@ -21,6 +21,7 @@ import { playerVitals, readNbt } from './nbt.ts';
 import type { MinecraftAdvancement, MinecraftMaintenance, MinecraftLeaderboard, MinecraftCrash, MinecraftHistory, MinecraftLeaderboardEntry, MinecraftBackup, MinecraftBackups, MinecraftBadges, MinecraftBannedIp, MinecraftChatLine, MinecraftPlayerAction, MinecraftPlayers, MinecraftPlayerVitals } from '@mainframe/shared';
 import { USER_AGENT } from './logic.ts';
 import { assignBadge, parseTeamList, readBadges, saveBadgeList, teamCommands } from './badges.ts';
+import { backupSource } from './joins.ts';
 import { backupDir, backupName, backupSlug, collectFiles, listBackups, parseBackupName, removeBackup, rotateBackups, worldFolders, writeBackupZip, type BackupPlace } from './backups.ts';
 import { listDir, makeDir, MAX_FILE_UPLOAD, openForDownload, readText, removeEntry, renameEntry, splitPath, uploadFile, writeText } from './file-browser.ts';
 import { dayKey, isDue, markRun, readSchedules, saveSchedules, WINDOW_MIN } from './schedules.ts';
@@ -864,6 +865,13 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
       const gb = /^(\d+)G$/i.exec(v.memory ?? '');
       return { points: (await getHistory()).since(Date.now() - span), memLimitMb: gb ? Number(gb[1]) * 1024 : null };
     });
+
+    // Aktivität: die Zip-Dateien sind der Verlauf der Backups (ohne Festplatte keine).
+    app.activity.register(backupSource(async () => {
+      if (!place || !(await place.isMounted(place.mount))) return [];
+      const dir = await backupsDir(false).catch(() => null);
+      return dir ? listBackups(dir) : [];
+    }));
 
     app.get('/api/minecraft/backups', async (): Promise<MinecraftBackups> => {
       await installedApp();
