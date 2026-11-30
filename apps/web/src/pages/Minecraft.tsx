@@ -20,6 +20,7 @@ import { SoftwarePage } from './minecraft/SoftwarePage.tsx';
 import { WorldsPage } from './minecraft/WorldsPage.tsx';
 import { BackupsPage } from './minecraft/BackupsPage.tsx';
 import { SchedulesPage } from './minecraft/SchedulesPage.tsx';
+import { FilesPage } from './minecraft/FilesPage.tsx';
 import { DiscordPage } from './minecraft/DiscordPage.tsx';
 import { InternetPage } from './minecraft/InternetPage.tsx';
 import { PlayersPage } from './minecraft/PlayersPage.tsx';
@@ -62,7 +63,7 @@ export const MC_NAV: { group: string; items: NavItem[] }[] = [
   ] },
   { group: 'Inhalte', items: [
     { path: 'mods', label: 'Mods', icon: Blocks, page: ModsPage },
-    { path: 'dateien', label: 'Dateien', icon: FolderOpen },
+    { path: 'dateien', label: 'Dateien', icon: FolderOpen, page: FilesPage },
   ] },
   { group: 'Einstellungen', items: [
     { path: 'aussehen', label: 'Aussehen', icon: Palette, page: AppearancePage },

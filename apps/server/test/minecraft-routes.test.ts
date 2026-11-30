@@ -718,3 +718,90 @@ describe('Minecraft Backups', () => {
     expect(list.schedules).toEqual({ backup: { enabled: true, time: '04:00', keep: 3 }, restart: { enabled: false, time: '05:00' } });
   });
 });
+
+describe('Minecraft Dateibrowser', () => {
+  const dataDir = () => path.join(dataRoot, 'apps', 'minecraft', 'data');
+  const put = (rel: string, data: string) => {
+    const f = path.join(dataDir(), rel);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, data);
+  };
+
+  it('listet, liest und speichert Text, erkennt fremde Änderungen', async () => {
+    const { app, cookie } = await setup();
+    put('config/lithium.properties', 'a=1\n');
+    put('mods/x.jar', 'PK\0\0binär');
+    const list = (await app.inject({ method: 'GET', url: '/api/minecraft/files?path=', headers: { cookie } })).json();
+    expect(list.entries.filter((e: { type: string }) => e.type === 'dir').map((e: { name: string }) => e.name)).toEqual(expect.arrayContaining(['config', 'mods']));
+    const read = (await app.inject({ method: 'GET', url: '/api/minecraft/files/content?path=config/lithium.properties', headers: { cookie } })).json();
+    expect(read.text).toBe('a=1\n');
+    const save = await app.inject({ method: 'PUT', url: '/api/minecraft/files/content?path=config/lithium.properties', headers: { cookie }, payload: { text: 'a=2\n', modified: read.modified } });
+    expect(save.statusCode).toBe(200);
+    expect(fs.readFileSync(path.join(dataDir(), 'config/lithium.properties'), 'utf8')).toBe('a=2\n');
+    const stale = await app.inject({ method: 'PUT', url: '/api/minecraft/files/content?path=config/lithium.properties', headers: { cookie }, payload: { text: 'a=3\n', modified: '2000-01-01T00:00:00.000Z' } });
+    expect(stale.statusCode).toBe(409);
+    expect((await app.inject({ method: 'GET', url: '/api/minecraft/files/content?path=mods/x.jar', headers: { cookie } })).statusCode).toBe(415);
+    const dl = await app.inject({ method: 'GET', url: '/api/minecraft/files/download?path=mods/x.jar', headers: { cookie } });
+    expect(dl.statusCode).toBe(200);
+    expect(dl.headers['content-disposition']).toContain('x.jar');
+    expect(dl.rawPayload.toString()).toBe('PK\0\0binär');
+  });
+
+  it('kommt nicht aus dem Serverordner heraus', async () => {
+    const { app, cookie } = await setup();
+    put('ok.txt', 'x');
+    for (const p of ['../app-state.json', 'a/../../x', '..', 'a\..\b', '/etc/passwd']) {
+      expect((await app.inject({ method: 'GET', url: `/api/minecraft/files/content?path=${encodeURIComponent(p)}`, headers: { cookie } })).statusCode).not.toBe(200);
+    }
+    expect((await app.inject({ method: 'POST', url: '/api/minecraft/files/mkdir', headers: { cookie }, payload: { path: '', name: '../raus' } })).statusCode).toBe(400);
+    expect(fs.existsSync(path.join(dataRoot, 'apps', 'minecraft', 'raus'))).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')('folgt keinem Link', async () => {
+    const { app, cookie } = await setup();
+    fs.mkdirSync(dataDir(), { recursive: true });
+    fs.writeFileSync(path.join(dataRoot, 'geheim.txt'), 'geheim');
+    fs.symlinkSync(path.join(dataRoot, 'geheim.txt'), path.join(dataDir(), 'link.txt'));
+    fs.symlinkSync(dataRoot, path.join(dataDir(), 'linkdir'));
+    const list = (await app.inject({ method: 'GET', url: '/api/minecraft/files', headers: { cookie } })).json();
+    expect(list.entries.find((e: { name: string }) => e.name === 'link.txt').type).toBe('link');
+    expect((await app.inject({ method: 'GET', url: '/api/minecraft/files/content?path=link.txt', headers: { cookie } })).statusCode).not.toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/api/minecraft/files/download?path=link.txt', headers: { cookie } })).statusCode).not.toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/api/minecraft/files?path=linkdir', headers: { cookie } })).statusCode).not.toBe(200);
+    expect((await app.inject({ method: 'PUT', url: '/api/minecraft/files/content?path=linkdir/geheim.txt', headers: { cookie }, payload: { text: 'kaputt' } })).statusCode).not.toBe(200);
+    expect(fs.readFileSync(path.join(dataRoot, 'geheim.txt'), 'utf8')).toBe('geheim');
+  });
+
+  it('löscht Dateien und leere Ordner, aber keine Welt und nichts Wichtiges', async () => {
+    const { app, cookie } = await setup();
+    put('world/level.dat', 'L');
+    put('logs/alt.log', 'x');
+    put('server.properties', 'motd=x\n');
+    fs.mkdirSync(path.join(dataDir(), 'leer'));
+    const del = (p: string) => app.inject({ method: 'DELETE', url: `/api/minecraft/files?path=${encodeURIComponent(p)}`, headers: { cookie } });
+    expect((await del('world')).statusCode).toBe(409);
+    expect((await del('logs')).statusCode).toBe(409);
+    expect((await del('server.properties')).statusCode).toBe(409);
+    expect((await del('logs/alt.log')).statusCode).toBe(200);
+    expect((await del('leer')).statusCode).toBe(200);
+    expect(fs.existsSync(path.join(dataDir(), 'world', 'level.dat'))).toBe(true);
+    const ren = (p: string, name: string) => app.inject({ method: 'POST', url: '/api/minecraft/files/rename', headers: { cookie }, payload: { path: p, name } });
+    expect((await ren('world', 'w2')).statusCode).toBe(409);
+    expect((await ren('logs', 'protokolle')).statusCode).toBe(200);
+  });
+
+  it('lädt Dateien hoch, überschreibt nur auf Wunsch', async () => {
+    const { app, cookie } = await setup();
+    put('config/a.json', '{}');
+    const up = (name: string, body: string, overwrite = false) => app.inject({
+      method: 'PUT', url: `/api/minecraft/files/upload?path=config&name=${encodeURIComponent(name)}${overwrite ? '&overwrite=1' : ''}`,
+      headers: { cookie, 'content-type': 'application/octet-stream' }, payload: Buffer.from(body),
+    });
+    expect((await up('b.json', '{"b":1}')).statusCode).toBe(200);
+    expect(fs.readFileSync(path.join(dataDir(), 'config/b.json'), 'utf8')).toBe('{"b":1}');
+    expect((await up('a.json', 'neu')).statusCode).toBe(409);
+    expect((await up('a.json', 'neu', true)).statusCode).toBe(200);
+    expect(fs.readFileSync(path.join(dataDir(), 'config/a.json'), 'utf8')).toBe('neu');
+    expect((await up('../x', 'x')).statusCode).toBe(400);
+  });
+});

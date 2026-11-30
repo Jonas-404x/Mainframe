@@ -136,14 +136,13 @@ describe('Minecraft-Server', () => {
 });
 
 describe('Minecraft-Panel', () => {
-  it('zeigt die Leiste mit Gruppen; „Kommt bald“ ist kein Link', async () => {
+  it('zeigt die Leiste mit Gruppen und Links', async () => {
     renderPage([running]);
     const nav = await screen.findByRole('navigation', { name: 'Minecraft-Bereiche' });
     for (const g of ['Server', 'Welt', 'Inhalte', 'Einstellungen']) expect(nav).toHaveTextContent(g);
     expect(screen.getByRole('link', { name: 'Eigenschaften' })).toHaveAttribute('href', '/minecraft/eigenschaften');
     expect(screen.getByRole('link', { name: 'Backups' })).toHaveAttribute('href', '/minecraft/backups');
-    expect(screen.queryByRole('link', { name: /Dateien/ })).not.toBeInTheDocument();
-    expect(nav).toHaveTextContent('Kommt bald');
+    expect(screen.getByRole('link', { name: 'Dateien' })).toHaveAttribute('href', '/minecraft/dateien');
     expect(await screen.findByText('1/20 online')).toBeInTheDocument();
   });
 
