@@ -1542,3 +1542,37 @@ a.mc-nav-item:active {
 .mc-bc-text input {
   width: 100%;
 }
+
+/* Absturz-Meldung */
+.mc-crash {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  border-radius: var(--radius-m);
+  background: var(--warn-soft);
+}
+.mc-crash-icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--warn);
+}
+.mc-crash-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.mc-crash-title {
+  margin: 0;
+  font-size: 1rem;
+  text-wrap: balance;
+}
+.mc-crash-text {
+  margin: 0;
+  text-wrap: pretty;
+}
+.mc-crash-close {
+  flex: none;
+}

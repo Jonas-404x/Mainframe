@@ -25,6 +25,7 @@ import { LeaderboardPage } from './minecraft/LeaderboardPage.tsx';
 import { DiscordPage } from './minecraft/DiscordPage.tsx';
 import { InternetPage } from './minecraft/InternetPage.tsx';
 import { PlayersPage } from './minecraft/PlayersPage.tsx';
+import { CrashBanner } from './minecraft/CrashBanner.tsx';
 import '../components/minecraft/minecraft.css';
 
 /** Was gerade mit dem Server passiert, solange er nicht einfach läuft oder steht. */
@@ -267,6 +268,7 @@ function Panel({ app, reload }: { app: InstalledApp; reload: () => Promise<void>
               </div>
             </Dialog>
           )}
+          <CrashBanner state={app.state} />
           {status?.restartNeeded && (
             <div className="mc-restart-hint" role="status">
               <span>Deine Änderungen wirken nach einem Neustart.</span>

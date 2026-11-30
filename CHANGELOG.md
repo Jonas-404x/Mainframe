@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Crash explanations
+
+- **Mainframe explains Minecraft crashes in plain German** at the top of the Minecraft tab: what happened, who is to blame and what helps. It reads the newest crash report of the last 24 hours, and the log when the server does not start
+- Knows common causes: too many entities (for example 18,546 TNT at once), a server that hung for over 60 seconds, out of memory, a mod named in the report or in the stack trace, a missing or wrong mod dependency, a mod for another Minecraft version, duplicate mods, a too new Java, a missing EULA and a taken port. A mod is only named when the report clearly names it
+- Each new crash report also shows up in Mainframe's events. The note links to the crash report in the file manager and can be hidden
+
 ### History charts
 
 - **Verlauf on the Minecraft overview**: players, TPS and RAM over the last 6 or 24 hours, measured once a minute while the server runs. The TPS chart marks 15 as the line below which the server lags, the RAM chart goes up to the RAM the server gets

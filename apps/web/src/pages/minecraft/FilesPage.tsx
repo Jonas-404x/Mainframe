@@ -14,7 +14,8 @@ const TEXT_EXT = /\.(properties|json|json5|txt|ya?ml|toml|cfg|conf|ini|log|mcmet
 type Ask = { kind: 'mkdir' } | { kind: 'rename'; entry: MinecraftFileEntry } | { kind: 'delete'; entry: MinecraftFileEntry };
 
 export function FilesPage() {
-  const [dir, setDir] = useState('');
+  // ?pfad=crash-reports öffnet gleich diesen Ordner (Link aus der Absturz-Meldung).
+  const [dir, setDir] = useState(() => new URLSearchParams(window.location.search).get('pfad')?.replace(/^\/+|\/+$/g, '') ?? '');
   const [entries, setEntries] = useState<MinecraftFileEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
