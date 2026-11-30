@@ -346,6 +346,35 @@ describe('Discord-Routen', () => {
       expect(svc.state().warnings).toEqual(['Hinweis']);
     });
 
+    it('/start startet einen gestoppten Server, nur wenn erlaubt', async () => {
+      const config = createDiscordConfig(db);
+      config.update({ enabled: true, ...IDS });
+      config.setToken(TOKEN);
+      const state = { running: false };
+      const e = fakeEngine(state);
+      const starts: string[] = [];
+      (e.engine as unknown as { start: (id: string) => Promise<void> }).start = async (id) => { starts.push(id); state.running = true; };
+      const lines: string[] = [];
+      let userStarts = 0;
+      const b = fakeBridge();
+      const svc = createDiscordService({ engine: e.engine, config, createBridge: b.create, log: (l) => lines.push(l), onUserStart: () => userStarts++ });
+      await svc.restart();
+      const ask = () => b.hooks().onCommand!({ name: 'start', options: {}, user: 'jonas' });
+      expect((await ask()).title).toContain('Server startet');
+      expect(starts).toEqual(['minecraft']);
+      expect(userStarts).toBe(1);
+      expect(lines.some((l) => l.includes('gestartet von jonas'))).toBe(true);
+      // Läuft schon: kein zweiter Start.
+      expect((await ask()).description).toContain('läuft schon');
+      expect(starts).toHaveLength(1);
+      // Ausgeschaltet: der Bot sagt das, nichts startet.
+      state.running = false;
+      config.update({ allowStart: false });
+      expect((await ask()).description).toContain('ausgeschaltet');
+      expect(starts).toHaveLength(1);
+      expect(config.get().allowStart).toBe(false);
+    });
+
     it('schlägt bekannte Namen beim Tippen vor', async () => {
       const { b } = await setup();
       expect(await b.hooks().onAutocomplete!('a')).toEqual(['Alex']);

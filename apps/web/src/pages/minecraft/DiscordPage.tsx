@@ -163,6 +163,16 @@ export function DiscordPage() {
         ))}
       </Group>
 
+      <Group title="Befehle" footer="Alle anderen Befehle lesen nur. /start ist der einzige, der etwas am Server ändert.">
+        <Row label="Starten mit /start" hint="Wenn der Server aus ist, kann ihn jeder im Discord mit /start hochfahren. Aus: der Bot sagt, dass du das ausgeschaltet hast.">
+          <Switch
+            label="Starten mit /start"
+            checked={info?.allowStart ?? true}
+            onChange={(v) => !busy && info && void call('/api/discord', { method: 'PUT', body: JSON.stringify({ allowStart: v }) }, v ? '/start ist an.' : '/start ist aus.', true)}
+          />
+        </Row>
+      </Group>
+
       <Group title="Für Spieler" footer="Die Beschreibung (MOTD) mit Farben und das Server-Icon kommen von der Seite Aussehen.">
         <Row label="Servername" hint="Steht oben in der Statuskarte. Leer = „Minecraft-Server“." id="dc-name">
           <input id="dc-name" className="input" maxLength={64} placeholder="Minecraft-Server" value={ids.serverName} onChange={(e) => setIds((s) => ({ ...s, serverName: e.target.value }))} disabled={!info || busy} />

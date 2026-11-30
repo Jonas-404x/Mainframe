@@ -30,6 +30,8 @@ export interface DiscordSettings {
   /** Text der Regeln-Karte, eine Regel pro Zeile; leer = Standardregeln. */
   rules: string;
   events: DiscordEvents;
+  /** Darf /start in Discord den Minecraft-Server starten? */
+  allowStart: boolean;
 }
 
 /** Info-Karten, deren Kanal frei wählbar ist (Status- und Chat-Kanal stehen fest). */
@@ -37,7 +39,7 @@ export const CARD_KEYS = ['willkommen', 'regeln', 'updates', 'befehle', 'adresse
 export type CardKey = (typeof CARD_KEYS)[number];
 
 export const DISCORD_EVENT_DEFAULTS: DiscordEvents = { chat: true, discordToGame: true, join: true, leave: true, death: true, advancement: true, startStop: true };
-export const DISCORD_DEFAULTS: DiscordSettings = { enabled: false, guildId: '', statusChannelId: '', chatChannelId: '', serverName: '', address: '', cards: {}, rules: '', events: DISCORD_EVENT_DEFAULTS };
+export const DISCORD_DEFAULTS: DiscordSettings = { enabled: false, guildId: '', statusChannelId: '', chatChannelId: '', serverName: '', address: '', cards: {}, rules: '', events: DISCORD_EVENT_DEFAULTS, allowStart: true };
 
 const SETTINGS_KEY = 'discord_settings';
 const TOKEN_KEY = 'discord_token';
@@ -51,6 +53,7 @@ const patchSchema = z.object({
   // Hostname oder IP, optional mit Port; mehr nicht (landet in Discord-Nachrichten).
   address: z.string().trim().max(100).regex(/^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*(?::\d{1,5})?)?$/),
   events: eventsSchema,
+  allowStart: z.boolean(),
   cards: z.object(Object.fromEntries(CARD_KEYS.map((k) => [k, z.union([z.literal('off'), id])]))).partial().strict(),
   // Eine Regel pro Zeile, ohne Steuerzeichen außer Zeilenumbruch.
   rules: z.string().max(1500).refine((t) => !/[\u0000-\u0009\u000b-\u001f\u007f]/.test(t) && t.split('\n').length <= 20),

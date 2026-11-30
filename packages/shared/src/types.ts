@@ -503,6 +503,8 @@ export interface DiscordInfo {
   cards: Partial<Record<DiscordCardKey, string>>;
   /** Regeln, eine pro Zeile; leer = Standardregeln. */
   rules: string;
+  /** Darf /start in Discord den Minecraft-Server starten? */
+  allowStart: boolean;
   /** Textkanäle, die der Bot sieht; null = nicht verbunden. */
   channels: { id: string; name: string }[] | null;
   /** Wohin jede Info-Karte gerade geht; null = keine. */

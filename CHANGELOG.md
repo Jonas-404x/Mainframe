@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Start from Discord, offline note in the server list
+
+- **New `/start` command** in Discord: starts the Minecraft server when it is off. A switch on the Discord page turns it off; then the bot says that the owner switched it off
+- **Offline note**: while the server is stopped, Mainframe answers the server list itself. Players see the first line of the description with a red "● Offline" and how to start it, and a clear message instead of "connection refused" when they try to join. Mainframe frees the port before every start
+
 ### Worlds: upload and switch
 
 - **Upload a world as .zip** on the Welten page, with a progress bar. Mainframe checks the archive (no paths outside the folder, no links, size limits, Java world only) and unpacks it into its own folder next to the others
