@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Lino, the Mainframe mascot
+
+- **Lino**, a pixel penguin, sits on the overview and shows with his mood how the server is doing: happy when everything runs, stressed on warnings, sad on a problem, angry when several things break or an app keeps crashing
+- Several hand-tuned animations per mood (he sits or stands, grins, waves, hops, sweats, cries under a rain cloud, tears his feathers, throws himself on the floor) and a happy jump with hearts when you click him
+- A speech bubble types the AI headline (✦) with the same cursor as the status, otherwise the status or a friendly line
+- Can be switched off under Settings → Appearance; with reduced motion he holds still
+
 ### Files page
 
 - **New "Dateien" item in the sidebar**: a file browser for the disk folder the network share uses (`MAINFRAME_FILES_ROOT`, default the share folder). Lists folders and files with size and date; download, upload (several files, with progress, also from a phone or by dragging files onto the card), new folder and rename

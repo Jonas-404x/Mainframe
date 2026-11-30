@@ -50,6 +50,8 @@ export const prefsShape = {
   scanMinutes: z.union([z.literal(60), z.literal(0), z.literal(15), z.literal(360)]),
   /** Automatischer Speedtest alle N Stunden, 0 = nur per Knopf. */
   speedtestHours: z.union([z.literal(24), z.literal(0), z.literal(6)]),
+  /** Lino, das Maskottchen, auf der Übersicht zeigen. */
+  mascot: z.boolean(),
 };
 
 export const prefsSchema = z.object(prefsShape).strict();
@@ -74,6 +76,7 @@ export const defaultPrefs: Prefs = {
   checkIntervalSec: 60,
   scanMinutes: 60,
   speedtestHours: 24,
+  mascot: true,
 };
 
 /** Karten aus einer älteren oder neueren Version: bekannte in ihrer Reihenfolge behalten, fehlende sichtbar anhängen. */
