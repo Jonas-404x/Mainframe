@@ -646,7 +646,7 @@ export interface DiscordInfo {
   error: string | null;
 }
 
-export type DiscordCardKey = 'willkommen' | 'regeln' | 'updates' | 'befehle' | 'adresse' | 'screenshots' | 'bestenliste';
+export type DiscordCardKey = 'willkommen' | 'regeln' | 'updates' | 'befehle' | 'adresse' | 'screenshots' | 'bestenliste' | 'systemstatus' | 'livewerte' | 'meldungen' | 'protokoll';
 
 export interface DiscordEvents {
   chat: boolean;

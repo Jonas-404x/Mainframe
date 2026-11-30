@@ -11,6 +11,9 @@ import {
   joinDmEmbed, startEmbed, watchEmbed, type Channel, type CommandCall, type Embed, type ServerFacts, type StartResult,
 } from './commands.ts';
 import { germanTitles, readAdvancements } from '../minecraft/advancements.ts';
+import type { MainframeEvent, ServiceStatus, SystemStats } from '@mainframe/shared';
+import type { EventLog } from '../system/events.ts';
+import { feedEmbed, feedFilter } from './mainframe-cards.ts';
 import { discordTellraw, motdToAnsi, parseMcLine, type McEvent } from './mclog.ts';
 import { shouldNotify, toggleWatch, watchersOf, watchesOf } from './watch.ts';
 import type { CardKey, DiscordConfigStore, DiscordEvents } from './settings.ts';
@@ -39,6 +42,10 @@ export interface DiscordServiceDeps {
   log?: (line: string) => void;
   /** Ein Start über /start ist gewollt, kein Absturz (Verlauf, Server-Monitor). */
   onUserStart?: () => void;
+  /** Heimserver-Werte für Systemstatus und Live-Werte. */
+  system?: { stats: () => Promise<SystemStats>; services: () => Promise<ServiceStatus[]> };
+  /** Protokoll von Mainframe, für die Kanäle Meldungen und Protokoll. */
+  events?: EventLog;
 }
 
 /** Ganze Sätze für die Ereignis-Zeilen in Discord. */
@@ -217,7 +224,10 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
     });
     const s = deps.config.get();
     const top = await readAllStats(dataDir(), await level()).catch(() => []);
-    await bridge.setCards(infoCards(s, { online: isOnline, version: values.version || undefined, serverType: typeName(values.serverType), address: s.address || undefined, top }, bridge.channels()));
+    const system = deps.system
+      ? { stats: await deps.system.stats().catch(() => null), services: await deps.system.services().catch(() => []), mc: isOnline ? { players: counts?.online ?? null, tps: null } : null }
+      : undefined;
+    await bridge.setCards(infoCards(s, { online: isOnline, version: values.version || undefined, serverType: typeName(values.serverType), address: s.address || undefined, top, system }, bridge.channels()));
   }
 
   // ---- Slash-Befehle: nur lesen, nie einen Discord-Text in einen Minecraft-Befehl stecken. ----
@@ -246,6 +256,30 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
     for (const r of recent.reverse()) {
       const a = named.get(key(r)) ?? r;
       await b.postEvent({ kind: 'advancement', player: a.player, text: `${a.player} hat ${ADV_WORD[a.kind]} [${a.title}] geschafft`, uuid: a.uuid }).catch(() => {});
+    }
+  }
+
+  // Meldungen und Protokoll: sammeln, im Takt als eine Nachricht schicken (nicht jede Zeile einzeln).
+  const pending: Record<'meldungen' | 'protokoll', MainframeEvent[]> = { meldungen: [], protokoll: [] };
+  deps.events?.onAdd((e) => {
+    const f = feedFilter(e);
+    for (const k of ['meldungen', 'protokoll'] as const) {
+      if (!f[k]) continue;
+      pending[k].push(e);
+      if (pending[k].length > 100) pending[k].shift();
+    }
+  });
+  async function flushFeeds() {
+    const b = bridge;
+    if (!b?.postTo) return;
+    const s = deps.config.get();
+    const where = resolveCardChannels(s.cards, b.channels(), [s.statusChannelId, s.chatChannelId]);
+    for (const k of ['meldungen', 'protokoll'] as const) {
+      // Älteres (Discord war aus) nicht nachschicken.
+      const list = pending[k].filter((e) => e.at > Date.now() - 10 * 60_000).reverse();
+      pending[k] = [];
+      const id = where[k];
+      if (id && list.length) await b.postTo(id, feedEmbed(k, list)).catch(() => {});
     }
   }
 
@@ -434,6 +468,7 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
       await syncLogs();
       await pushStatus().catch(() => log('Discord: Status ging nicht'));
       await pollAdvancements().catch(() => {});
+      await flushFeeds().catch(() => {});
     }),
     stop: () => serial(async () => {
       await shutdown();
