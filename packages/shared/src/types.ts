@@ -681,7 +681,7 @@ export interface DiscordInfo {
   error: string | null;
 }
 
-export type DiscordCardKey = 'willkommen' | 'regeln' | 'updates' | 'befehle' | 'adresse' | 'screenshots' | 'bestenliste';
+export type DiscordCardKey = 'willkommen' | 'regeln' | 'updates' | 'befehle' | 'adresse' | 'screenshots' | 'bestenliste' | 'systemstatus' | 'livewerte' | 'meldungen' | 'protokoll';
 
 export interface DiscordEvents {
   chat: boolean;
@@ -691,4 +691,37 @@ export interface DiscordEvents {
   death: boolean;
   advancement: boolean;
   startStop: boolean;
+}
+
+/** Eintrag im Dateibrowser (Seite „Dateien“). */
+export interface FileEntry {
+  name: string;
+  /** link: wird angezeigt, aber nie geöffnet. */
+  type: 'dir' | 'file' | 'link';
+  size: number | null;
+  modified: string;
+  /** Geschützter Ordner auf der Platte: nur ansehen und herunterladen. */
+  readOnly: boolean;
+}
+
+export interface TrashItem {
+  id: string;
+  name: string;
+  /** Alter Pfad relativ zum Stammordner. */
+  from: string;
+  deletedAt: string;
+  type: 'dir' | 'file' | 'link';
+  size: number | null;
+}
+
+export interface FilesUsage {
+  mounted: boolean;
+  totalBytes: number | null;
+  freeBytes: number | null;
+  usedBytes: number | null;
+  /** Ordner oben auf der Platte, größte zuerst. */
+  folders: { name: string; bytes: number; readOnly: boolean }[];
+  /** Die Aufteilung wird gerade (neu) berechnet. */
+  computing: boolean;
+  computedAt: string | null;
 }

@@ -9,6 +9,33 @@
 - **Filter chips** per category, more entries load while you scroll, and new entries appear live
 - Reads the stores Mainframe already keeps (app history, service checks, internet probes, devices, login log, backup files), so older events show up right away. Only Minecraft joins are new: they are kept for 30 days. Nothing of it reaches the server monitor
 
+### Lino, the Mainframe mascot
+
+- **Lino**, a pixel penguin, sits on the overview and shows with his mood how the server is doing: happy when everything runs, stressed on warnings, sad on a problem, angry when several things break or an app keeps crashing
+- Several hand-tuned animations per mood (he sits or stands, grins, waves, hops, sweats, cries under a rain cloud, tears his feathers, throws himself on the floor) and a happy jump with hearts when you click him
+- A speech bubble types the AI headline (✦) with the same cursor as the status, otherwise the status or a friendly line
+- Can be switched off under Settings → Appearance; with reduced motion he holds still
+
+### Files page
+
+- **New "Dateien" item in the sidebar**: a file browser for the disk folder the network share uses (`MAINFRAME_FILES_ROOT`, default the share folder). Lists folders and files with size and date; download, upload (several files, with progress, also from a phone or by dragging files onto the card), new folder and rename
+- **Trash**: deleting moves items into a hidden trash folder inside the share. Restore puts them back (as "Name (wiederhergestellt)" if the name is taken); deleting for good always asks first
+- **Speicherplatz**: used and free space of the disk, broken down by top-level folder. The breakdown is counted in the background and cached for 6 hours (used and free stay live)
+- **Safe by design**: login required; `..`, absolute paths, backslashes and links on the way are refused; data on the disk outside the share folder is read-only; nothing is written while the disk is not mounted; new files get the disk owner, so Samba can still write them
+- The phone tab bar now fits six items
+
+### Mainframe channels in Discord
+
+- **Systemstatus**: a card about the home server itself: uptime, temperature, every service with a traffic light (and why it is down), free space per disk
+- **Live-Werte**: CPU, RAM, network, temperature and Minecraft players, updated every minute. Values are rounded so the card is only edited when something visibly changes
+- **Meldungen**: warnings and errors from Mainframe as messages, as soon as something is wrong
+- **Protokoll**: everything Mainframe does, collected every 30 seconds into one message
+- Found by channel name like the other cards (for example `systemstatus`, `live-werte`, `meldungen`, `protokoll`), or picked on the Discord page. Cards that did not change are no longer re-sent
+
+### Desktop app feels like an app
+
+- Dragging or double-clicking no longer highlights text in the Windows app; inputs, consoles and code stay selectable, and copy buttons work as before
+
 ### Discord achievements again
 
 - **Achievements reach Discord again**: Minecraft 26 no longer writes them to the log, so Mainframe now checks the world's advancement files once a minute and posts new ones ("Steve hat die Herausforderung [Alle Effekte] geschafft") with the German name. Older achievements are not posted again after a Mainframe restart

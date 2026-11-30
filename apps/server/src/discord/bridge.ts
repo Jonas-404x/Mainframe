@@ -26,6 +26,8 @@ export interface DiscordBridge {
   channels(): Channel[] | null;
   /** Direktnachricht an ein Mitglied des Servers. false, wenn es nicht ging (DMs aus, nicht mehr im Server). */
   dm?(userId: string, embed: Embed): Promise<boolean>;
+  /** Neue Nachricht in einen Kanal (Meldungen, Protokoll). */
+  postTo?(channelId: string, embed: Embed): Promise<void>;
 }
 
 export interface DiscordHooks {
@@ -40,6 +42,7 @@ export interface DiscordHooks {
 const CARD_LABEL: Record<InfoCard['key'], string> = {
   status: 'Server-Status', chat: 'Minecraft-Chat', befehle: 'Befehle', adresse: 'Serveradresse',
   willkommen: 'Willkommen', regeln: 'Regeln', updates: 'Updates', screenshots: 'Screenshots', bestenliste: 'Bestenliste',
+  systemstatus: 'Systemstatus', livewerte: 'Live-Werte', meldungen: 'Meldungen', protokoll: 'Protokoll',
 };
 const CARD_RETRY = 10 * 60 * 1000;
 const isInfo = (m: Message) => !!m.embeds?.[0]?.footer?.text?.startsWith(INFO_FOOTER);
@@ -65,6 +68,8 @@ export function createDiscordBridge(
   let commandNote: string | null = null;
   let cards: InfoCard[] = [];
   let sentCards = '';
+  // Pro Karte, was zuletzt geschickt wurde: die Live-Werte ändern sich oft, die anderen Karten nicht.
+  const sentEach = new Map<string, string>();
   let cardsFailedAt = -Infinity;
   let cardsFailedKey = '';
   let cardNotes: string[] = [];
@@ -269,7 +274,9 @@ export function createDiscordBridge(
     found = [...found, ...await scan()];
     const failedCards: InfoCard['key'][] = [];
     for (const c of cards) {
-      try { await syncCard(c, found); } catch { failedCards.push(c.key); }
+      const each = JSON.stringify(c);
+      if (sentEach.get(c.key) === each && cardMsgs.has(c.key)) continue;
+      try { await syncCard(c, found); sentEach.set(c.key, each); } catch { failedCards.push(c.key); }
     }
     // Aufräumen: eigene Karten, die nicht mehr gewollt sind (abgeschaltet, verschoben, doppelt). Nie bei einem Fehler für denselben Schlüssel.
     const keep = new Set(cards.flatMap((c) => { const m = cardMsgs.get(c.key); return m ? [m.id] : []; }));
@@ -381,6 +388,7 @@ export function createDiscordBridge(
           log('Discord commands could not be registered.');
         }
         sentCards = '';
+        sentEach.clear();
         cardsFailedKey = '';
         found = [];
         scanned.clear();
@@ -423,6 +431,15 @@ export function createDiscordBridge(
     },
     notes: () => (active ? [...(commandNote ? [commandNote] : []), ...cardNotes] : []),
     channels: () => (active && channelList ? channelList.map((c) => ({ ...c })) : null),
+    postTo(channelId, embed) {
+      const snapshot = { ...embed };
+      return queue(async () => {
+        if (!active) throw new Error('Discord bridge is not running.');
+        const ch = await textChannel(channelId);
+        if (!client?.user || !ch.permissionsFor(client.user)?.has(['ViewChannel', 'SendMessages', 'EmbedLinks'])) throw new Error('missing permissions');
+        await ch.send({ embeds: [snapshot], allowedMentions: mentions() });
+      });
+    },
     async dm(userId, embed) {
       if (!active || !client || !guild || !/^\d{15,22}$/.test(userId)) return false;
       try {

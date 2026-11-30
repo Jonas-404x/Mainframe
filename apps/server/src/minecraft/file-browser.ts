@@ -113,9 +113,13 @@ export async function openForDownload(base: string, parts: string[]): Promise<{ 
 }
 
 /** Hochladen in einen Ordner. Vorhandenes wird nur mit overwrite ersetzt, und nur eine normale Datei. */
-export async function uploadFile(base: string, parts: string[], name: unknown, body: Readable, length: number, overwrite: boolean): Promise<string> {
+/** max: Obergrenze pro Datei (Standard 200 MB). */
+export async function uploadFile(base: string, parts: string[], name: unknown, body: Readable, length: number, overwrite: boolean, max = MAX_FILE_UPLOAD): Promise<string> {
   const n = checkName(name);
-  if (!Number.isFinite(length) || length < 0 || length > MAX_FILE_UPLOAD) throw new MainframeError('too_large', 'Höchstens 200 MB pro Datei.', 413);
+  if (!Number.isFinite(length) || length < 0 || length > max) {
+    const limit = max >= 1024 ** 3 ? `${Math.round(max / 1024 ** 3)} GB` : `${Math.round(max / 1024 ** 2)} MB`;
+    throw new MainframeError('too_large', `Höchstens ${limit} pro Datei.`, 413);
+  }
   const dir = await realDir(base, parts);
   const target = path.join(dir, n);
   const st = await fs.lstat(target).catch(() => null);
@@ -125,7 +129,7 @@ export async function uploadFile(base: string, parts: string[], name: unknown, b
   const cap = new Transform({
     transform(chunk: Buffer, _e, cb) {
       seen += chunk.length;
-      cb(seen > length || seen > MAX_FILE_UPLOAD ? new MainframeError('too_large', 'Die Datei ist größer als angekündigt.', 413) : null, chunk);
+      cb(seen > length || seen > max ? new MainframeError('too_large', 'Die Datei ist größer als angekündigt.', 413) : null, chunk);
     },
   });
   try {
@@ -139,7 +143,7 @@ export async function uploadFile(base: string, parts: string[], name: unknown, b
   return n;
 }
 
-async function chownLike(base: string, target: string) {
+export async function chownLike(base: string, target: string) {
   if (process.platform !== 'linux') return;
   const st = await fs.stat(base).catch(() => null);
   if (st) await fs.lchown(target, st.uid, st.gid).catch(() => {});

@@ -17,6 +17,10 @@ const CARDS: { key: DiscordCardKey; label: string; hint: string }[] = [
   { key: 'updates', label: 'Updates', hint: 'Wofür der Kanal da ist.' },
   { key: 'screenshots', label: 'Screenshots', hint: 'Wofür der Kanal da ist und wie man Screenshots macht.' },
   { key: 'bestenliste', label: 'Bestenliste', hint: 'Top 5 nach Spielzeit, abgebauten Blöcken und Mob-Kills, aktualisiert sich selbst.' },
+  { key: 'systemstatus', label: 'Systemstatus', hint: 'Heimserver: läuft seit, Dienste mit Ampel, freier Speicher.' },
+  { key: 'livewerte', label: 'Live-Werte', hint: 'Prozessor, Arbeitsspeicher, Netz und Temperatur, jede Minute neu.' },
+  { key: 'meldungen', label: 'Meldungen', hint: 'Warnungen und Fehler von Mainframe, sobald etwas nicht stimmt.' },
+  { key: 'protokoll', label: 'Protokoll', hint: 'Alles, was Mainframe tut, gesammelt alle 30 Sekunden.' },
 ];
 const AUTO = '';
 const OFF = 'off';

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { Navigation } from '../src/layout/Navigation.tsx';
 
 describe('Navigation', () => {
-  it('zeigt alle sechs Bereiche und markiert den aktiven', () => {
+  it('zeigt alle Bereiche und markiert den aktiven', () => {
     render(
       <MemoryRouter initialEntries={['/apps']}>
         <Navigation />
@@ -12,7 +12,7 @@ describe('Navigation', () => {
     );
     const nav = screen.getByRole('navigation', { name: 'Hauptnavigation' });
     const links = within(nav).getAllByRole('link');
-    expect(links.map((l) => l.textContent)).toEqual(['Übersicht', 'Aktivität', 'Dienste', 'Apps', 'Minecraft', 'Einstellungen']);
+    expect(links.map((l) => l.textContent)).toEqual(['Übersicht', 'Aktivität', 'Dienste', 'Apps', 'Minecraft', 'Dateien', 'Einstellungen']);
     expect(within(nav).getByRole('link', { name: 'Apps' })).toHaveAttribute('aria-current', 'page');
     expect(within(nav).getByRole('link', { name: 'Übersicht' })).not.toHaveAttribute('aria-current');
   });

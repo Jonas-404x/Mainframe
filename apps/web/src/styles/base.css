@@ -122,7 +122,7 @@ a {
 }
 .nav ul {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(7, 1fr);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1101,6 +1101,19 @@ body {
   .nav-link {
     font-size: 0.6875rem;
     min-height: 56px;
+  }
+}
+/* Sechs Tabs auf einem schmalen Handy: kleinere Beschriftung, damit „Einstellungen“ ganz passt. */
+@media (max-width: 479px) {
+  .nav-link {
+    font-size: 0.625rem;
+    letter-spacing: -0.01em;
+  }
+  .nav-link > span:last-child {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 @media (prefers-reduced-transparency: reduce) {
@@ -2407,6 +2420,14 @@ select.input {
     font-size: 0.6875rem;
     padding: 0 2px;
   }
+  /* Sieben Einträge: lange Namen bekommen unten ein kürzeres Etikett (der Name für Screenreader bleibt). */
+  .nav-label[data-short] {
+    font-size: 0;
+  }
+  .nav-label[data-short]::after {
+    content: attr(data-short);
+    font-size: 0.6875rem;
+  }
 }
 .activity-skeleton {
   display: flex;
@@ -2521,5 +2542,63 @@ a.activity-row:hover {
   }
   .chip {
     flex: none;
+/* Lino, das Maskottchen auf der Übersicht */
+.lino {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+.lino-figure {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: var(--radius-m);
+  cursor: pointer;
+  line-height: 0;
+}
+.lino-figure:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.lino-figure canvas {
+  width: 360px;
+  max-width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+.lino-bubble {
+  position: relative;
+  flex: 1 1 220px;
+  max-width: 420px;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius-l);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: var(--text-body);
+  line-height: 1.45;
+}
+/* Kleine Spitze zu Lino hin */
+.lino-bubble::before {
+  content: '';
+  position: absolute;
+  left: -7px;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border-left: 1px solid var(--separator);
+  border-bottom: 1px solid var(--separator);
+  background: var(--surface-raised);
+  transform: translateY(-50%) rotate(45deg);
+}
+@media (max-width: 560px) {
+  .lino {
+    justify-content: center;
+  }
+  .lino-bubble::before {
+    display: none;
   }
 }

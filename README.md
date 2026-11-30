@@ -22,7 +22,9 @@
 - **Windows app**: Mainframe in its own window with the logo in the taskbar (the phone keeps the web app)
 - **Wake-on-LAN**: shut the server down in Mainframe and switch it on again from the Windows app or your phone ([setup](docs/wake-on-lan.md))
 - **Network share**: one folder of the server's disk as a drive in the Windows Explorer, switched on with a wizard ([setup](docs/network-share.md))
+- **Files**: browse the share folder in the browser, also on a phone: download, upload, new folder, rename, a trash with restore, and a storage bar per top-level folder of the disk ([details](docs/files.md))
 - **Server monitor**: a screen on the server shows a full-screen terminal-style status view that flashes red when something breaks, watch only ([setup](docs/server-monitor.md))
+- **Lino, the mascot**: a pixel penguin on the overview whose mood and animations follow the server's status, with a typing speech bubble (can be switched off)
 - **Command palette**: hit `Ctrl+K` and do anything in a second
 - **Built for a small box**: the whole thing is tuned to run next to a Minecraft server on an 8 GB machine
 

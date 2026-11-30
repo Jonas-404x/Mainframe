@@ -1,7 +1,7 @@
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyInstance } from 'fastify';
-import type { ApiError, SystemStats } from '@mainframe/shared';
+import type { ApiError, ServiceStatus, SystemStats } from '@mainframe/shared';
 import { registerAuthGuard } from './auth/plugin.ts';
 import { registerAuthRoutes } from './auth/routes.ts';
 import type { Config } from './config.ts';
@@ -52,6 +52,8 @@ import { registerActivityRoutes } from './activity/routes.ts';
 import { appSource, cachedNames, deviceSource, internetSource, loginSource, serviceSource } from './activity/sources.ts';
 import { createNetStore } from './internet/store.ts';
 import { createRealShareSystem } from './share/system.ts';
+import { registerFilesRoutes } from './files/routes.ts';
+import { createFilesService, type FilesService } from './files/service.ts';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -61,6 +63,8 @@ declare module 'fastify' {
     insights: Insights;
     /** Zeitleiste „Aktivität“; Plugins (Minecraft) melden hier eigene Quellen an. */
     activity: ActivityFeed;
+    /** Werte des Heimservers für Plugins (z. B. Discord-Kanäle). */
+    mainframeSystem?: { stats: () => Promise<SystemStats>; services: () => Promise<ServiceStatus[]> };
   }
 }
 
@@ -102,6 +106,8 @@ export interface AppDeps {
   kiosk?: KioskStore;
   /** Netzwerkfreigabe (Tests). Standard: echtes Samba, nur auf dem Linux-Server aktiv. */
   share?: ShareService;
+  /** Seite „Dateien“ (Tests). Standard: der Freigabe-Ordner auf der Festplatte. */
+  files?: FilesService;
   /** Wake-on-LAN, Neustart, Herunterfahren (Tests). */
   power?: PowerSystem;
   /** Verzögerung vor Neustart/Herunterfahren (Tests: 0). Standard 1000 ms. */
@@ -165,6 +171,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerShareRoutes(app, {
     share: deps.share ?? createShareService(createRealShareSystem(), { root: deps.config.shareRoot, mount: deps.config.shareMount }),
     db: deps.db,
+    events,
+  });
+  const shareSystem = createRealShareSystem();
+  registerFilesRoutes(app, {
+    files:
+      deps.files ??
+      createFilesService({ root: deps.config.filesRoot, mount: deps.config.shareMount, shareRoot: deps.config.shareRoot, sys: shareSystem }),
     events,
   });
   registerAdminRoutes(app, {
@@ -244,6 +257,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const insights = createInsights({ db: deps.db, store: insightsStore, sources: statusSources, engine: deps.engine, ai, config: aiConfig, push: pushStatus, intervalMs: deps.insightsIntervalMs ?? 30_000, incidentOpenAfterMs: deps.incidentOpenAfterMs });
   onUserAction = insights.userAction;
   app.decorate('insights', insights);
+  app.decorate('mainframeSystem', { stats: recentStats, services: services.list });
   // Beim Öffnen gleich einmal nachsehen, statt bis zum nächsten Takt zu warten.
   if ((deps.insightsIntervalMs ?? 30_000) > 0) hub.onFirstClient(() => void insights.tick().catch(() => {}));
   app.addHook('onClose', async () => insights.stop());
