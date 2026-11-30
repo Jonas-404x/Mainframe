@@ -29,6 +29,7 @@
       "preload.cjs",
       "address.cjs",
       "wol.cjs",
+      "no-select.cjs",
       "offline.html",
       "icon.png"
     ],

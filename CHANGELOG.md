@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Desktop app feels like an app
+
+- Dragging or double-clicking no longer highlights text in the Windows app; inputs, consoles and code stay selectable, and copy buttons work as before
+
 ### Discord achievements again
 
 - **Achievements reach Discord again**: Minecraft 26 no longer writes them to the log, so Mainframe now checks the world's advancement files once a minute and posts new ones ("Steve hat die Herausforderung [Alle Effekte] geschafft") with the German name. Older achievements are not posted again after a Mainframe restart

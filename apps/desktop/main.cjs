@@ -5,6 +5,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { normalizeAddress } = require('./address.cjs');
 const { parseMac, sendWake } = require('./wol.cjs');
+const { NO_SELECT_CSS } = require('./no-select.cjs');
 
 const icon = path.join(__dirname, 'icon.png');
 const offlineFile = path.join(__dirname, 'offline.html');
@@ -203,6 +204,9 @@ function createWindow() {
   });
   contents.session.setPermissionCheckHandler((webContents, permission) =>
     permissionAllowed(webContents, permission));
+  contents.on('dom-ready', () => {
+    if (isServerUrl(contents.getURL())) contents.insertCSS(NO_SELECT_CSS).catch(() => {});
+  });
 
   // Auch Weiterleitungen und Unterfenster dürfen die Herkunft nicht wechseln.
   contents.on('will-frame-navigate', (event) => {
