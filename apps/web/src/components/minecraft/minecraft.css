@@ -561,6 +561,21 @@ a.mc-nav-item:active {
   resize: vertical;
   line-height: 1.5;
 }
+.mc-gradient-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+.mc-gradient-word {
+  flex: 1 1 14rem;
+}
+.mc-gradient-bold {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap);
+}
 .mc-templates {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));

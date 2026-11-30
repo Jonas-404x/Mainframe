@@ -40,6 +40,40 @@ export const MOTD_TEMPLATES: { name: string; text: string }[] = [
   { name: 'Klassisch', text: '&fA Minecraft Server' },
 ];
 
+/**
+ * Farbverläufe aus den 16 Minecraft-Farben (echte Zwischenfarben kann die Serverliste nicht).
+ * Die Buchstaben werden gleichmäßig auf die Farben verteilt, wie bei MiniMOTD.
+ */
+export const MOTD_GRADIENTS: { name: string; codes: string[] }[] = [
+  { name: 'Sonnenuntergang', codes: ['c', '6', 'e'] },
+  { name: 'Feuer', codes: ['4', 'c', '6', 'e'] },
+  { name: 'Ozean', codes: ['9', '3', 'b'] },
+  { name: 'Wald', codes: ['2', 'a', 'e'] },
+  { name: 'Neon', codes: ['d', '5', '9', 'b'] },
+  { name: 'Regenbogen', codes: ['c', '6', 'e', 'a', 'b', '9', 'd'] },
+  { name: 'Eis', codes: ['f', 'b', '3'] },
+  { name: 'Silber', codes: ['8', '7', 'f', '7', '8'] },
+];
+
+/** Eine Zeile im Editor-Format (&-Codes) mit Verlauf. Leerzeichen bekommen keinen eigenen Code. */
+export function gradientLine(text: string, codes: string[], bold = false): string {
+  const chars = [...text.replace(/[&§][0-9a-fk-or]/gi, '')];
+  const visible = chars.filter((c) => c !== ' ').length;
+  if (!visible || !codes.length) return '';
+  let out = '';
+  let last = '';
+  let i = 0;
+  for (const ch of chars) {
+    if (ch === ' ') { out += ch; continue; }
+    const code = codes[Math.min(codes.length - 1, Math.floor((i * codes.length) / visible))]!;
+    // Nach einer Farbe ist Fett wieder aus, darum &l jedes Mal neu.
+    if (code !== last) { out += `&${code}${bold ? '&l' : ''}`; last = code; }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
 /** Eingabe zeigt „&“, gespeichert wird „§“ (nur vor einem gültigen Code). */
 export const toEditor = (motd: string) => motd.replace(/§/g, '&');
 export const fromEditor = (text: string) => text.replace(/&([0-9a-fk-or])/gi, (_, c: string) => `§${c.toLowerCase()}`);

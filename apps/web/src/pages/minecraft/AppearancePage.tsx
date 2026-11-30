@@ -2,7 +2,7 @@ import { ImagePlus, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { api, errorText } from '../../api/client.ts';
 import {
-  centerMotd, fromEditor, isCentered, MOTD_COLORS, MOTD_FORMATS, MOTD_TEMPLATES, MOTD_WIDTH, motdLineWidth, renderMotd, ServerListPreview,
+  centerMotd, fromEditor, gradientLine, isCentered, MOTD_COLORS, MOTD_GRADIENTS, MOTD_FORMATS, MOTD_TEMPLATES, MOTD_WIDTH, motdLineWidth, renderMotd, ServerListPreview,
   toEditor, uncenterMotd, visibleLength,
 } from '../../components/minecraft/motd.tsx';
 import { Choice } from '../settings/Row.tsx';
@@ -162,10 +162,53 @@ export function AppearancePage() {
             ))}
           </div>
         </div>
+        <GradientMaker
+          disabled={text === null || busy}
+          center={center}
+          onApply={(line, value) => {
+            const cur = (text ?? '').split('\n');
+            while (cur.length <= line) cur.push('');
+            cur[line] = value;
+            setText(cur.slice(0, 2).join('\n'));
+          }}
+        />
         <p className="hint">Echte Variablen wie „Spieler online“ kann Minecraft hier nicht. Das kommt später über eine Mod.</p>
       </section>
 
       <IconCard icon={icon} onChanged={() => { reloadIcon(); reloadStatus(); }} />
+    </div>
+  );
+}
+
+function GradientMaker({ disabled, center, onApply }: { disabled: boolean; center: boolean; onApply: (line: number, value: string) => void }) {
+  const [word, setWord] = useState('Jonas’ Server');
+  const [line, setLine] = useState('0');
+  const [bold, setBold] = useState(true);
+  const clean = word.replace(/[\r\n]/g, '').slice(0, 40);
+  return (
+    <div className="mc-stack-tight mc-gradient">
+      <span className="setting-label">Farbverlauf</span>
+      <div className="mc-gradient-form">
+        <label className="field mc-gradient-word">
+          <span className="hint">Text</span>
+          <input className="input" value={word} maxLength={40} onChange={(e) => setWord(e.target.value)} disabled={disabled} />
+        </label>
+        <Choice label="Zeile" value={line} options={[{ value: '0', label: 'Zeile 1' }, { value: '1', label: 'Zeile 2' }]} onChange={setLine} />
+        <label className="mc-gradient-bold">
+          <input type="checkbox" checked={bold} onChange={(e) => setBold(e.target.checked)} disabled={disabled} /> Fett
+        </label>
+      </div>
+      <div className="mc-templates">
+        {MOTD_GRADIENTS.map((g) => {
+          const value = gradientLine(clean, g.codes, bold);
+          return (
+            <button key={g.name} type="button" className="mc-template" onClick={() => onApply(Number(line), value)} disabled={disabled || !value} aria-label={`Verlauf ${g.name} in Zeile ${Number(line) + 1}`}>
+              <span className="mc-template-name">{g.name}</span>
+              <span className="mc-motd mc-motd-small">{renderMotd(fromEditor(value || ' '), { center })}</span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Colour gradients for the server list
+
+- **Farbverlauf on the Aussehen page**: type a text, pick line 1 or 2 and bold, then click one of eight gradients (sunset, fire, ocean, forest, neon, rainbow, ice, silver). The letters are spread evenly over Minecraft's colours, like MiniMOTD, and each button shows a live preview
+
 ### Achievements feed
 
 - **Neueste Erfolge on the Bestenliste page**: who got which advancement and when, newest first, with challenges and goals marked. Read from the world's advancement files (Minecraft 26 no longer writes them to the log), with the German names from Mojang's language file, cached next to the server folder
