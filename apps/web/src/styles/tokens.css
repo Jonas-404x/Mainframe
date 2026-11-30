@@ -42,6 +42,8 @@
 
   --font-ui: system-ui, -apple-system, 'Segoe UI Variable Text', 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace;
+  /* Mainframe-Schrift: Terminal-Look wie das >m_ im Logo */
+  --font-brand: 'Cascadia Mono', 'SF Mono', ui-monospace, 'DejaVu Sans Mono', Consolas, monospace;
 
   --text-body: 1rem;
   --text-small: 0.875rem;

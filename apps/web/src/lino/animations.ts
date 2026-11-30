@@ -273,3 +273,15 @@ export const CLICK: Animation = {
     { d: 700, fr: 140, fl: 14, fx: (_t, tl) => [P('heart', 0, -20 - tl / 40)] }, { d: 220, fr: 14, e: 'open', m: 'c' },
   ],
 };
+
+/** Watschelt etwa ms lang (stehend, Füße abwechselnd, Körper wiegt sich). */
+export function walk(ms: number): Animation {
+  const steps = Math.max(2, Math.round(ms / 180));
+  return {
+    name: 'watschelt herum',
+    keys: () => [
+      ...rep(steps, (i) => ({ d: 180, sit: 0, rot: i % 2 ? 4 : -4, ht: i % 2 ? -2 : 2, kl: i % 2 ? -2 : 0, kr: i % 2 ? 0 : -2, hy: i % 2 ? 0 : 0.6, fl: i % 2 ? 26 : 18, fr: i % 2 ? 18 : 26, e: 'open', m: 'c' })),
+      { d: 200, rot: 0, ht: 0, kl: 0, kr: 0, hy: 0, fl: 14, fr: 14 },
+    ],
+  };
+}

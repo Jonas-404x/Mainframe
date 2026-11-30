@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Lino on every page
+
+- Lino now sits on every page, right on the background without a card. With lots of empty space under the content he sits in the middle of it and waddles around from time to time; on full pages he sits in the free margin at the bottom right, and where there is no free space he stays away
+- On the overview he says his own lines instead of repeating the status headline
+- The Mainframe name in the sidebar, the status headline and Lino's speech bubble use the Mainframe font (the terminal look of the `>m_` logo)
+
 ### Activity timeline
 
 - **New sidebar item "Aktivität"**: one timeline of everything that happened on the server, newest first and grouped by day (Heute, Gestern, then the date). Each entry has an icon, a short sentence, the time and a link to the right page

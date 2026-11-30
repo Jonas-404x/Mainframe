@@ -8,7 +8,7 @@ import { PrefsProvider } from '../src/api/prefs.tsx';
 import { ANIMATIONS, BASE, CLICK, FRAME_MS, buildClip, frameAt } from '../src/lino/animations.ts';
 import { CLICK_LINES, lineFor, moodFor } from '../src/lino/mood.ts';
 import { H, W, rasterize } from '../src/lino/sprite.ts';
-import { Overview } from '../src/pages/Overview.tsx';
+import { Lino, LinoDock } from '../src/components/Lino.tsx';
 import { fakeSocket } from './fake-socket.ts';
 import { mockApi } from './mock-api.ts';
 
@@ -39,6 +39,7 @@ describe('Linos Laune', () => {
     expect(lineFor(report('warn', [], { aiSummary: 'Der RAM ist knapp.' }), false, 0)).toEqual({ text: 'Der RAM ist knapp.', ai: true });
     expect(lineFor(report('warn'), false, 0)).toEqual({ text: 'Stand warn', ai: false });
     expect(lineFor(report('ok'), false, 0).text).not.toBe(lineFor(report('ok'), false, 1).text);
+    expect(lineFor(report('ok'), false, 0).ai).toBe(false);
   });
 });
 
@@ -99,38 +100,51 @@ describe('Linos Animationen', () => {
   });
 });
 
-function renderOverview(prefs = defaultPrefs) {
+function renderDock(prefs = defaultPrefs) {
   mockApi({
     'GET /api/status': () => ({ json: report('ok') }),
-    'GET /api/apps': () => ({ json: [] }),
-    'GET /api/system/docker': () => ({ json: { ok: true, message: null } }),
     'GET /api/prefs': () => ({ json: prefs }),
-    'GET /api/system/history': () => ({ json: [] }),
   });
   render(
     <MemoryRouter>
       <LiveProvider socket={fakeSocket()}>
         <PrefsProvider>
-          <Overview />
+          <LinoDock />
         </PrefsProvider>
       </LiveProvider>
     </MemoryRouter>,
   );
 }
 
-describe('Lino auf der Übersicht', () => {
-  it('sitzt auf der Übersicht und reagiert auf einen Klick', async () => {
-    renderOverview();
-    const poke = await screen.findByRole('button', { name: 'Lino anstupsen' });
-    await userEvent.click(poke);
+describe('Lino in der App', () => {
+  it('reagiert auf einen Klick', async () => {
+    render(<Lino report={report('ok')} failed={false} mode="center" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Lino anstupsen' }));
     const bubble = screen.getByRole('region', { name: 'Lino' });
     expect(CLICK_LINES.some((l) => bubble.textContent?.includes(l))).toBe(true);
   });
 
+  it('bleibt weg, wenn kein Platz frei ist', () => {
+    render(<Lino report={report('ok')} failed={false} mode="hidden" />);
+    expect(screen.queryByRole('region', { name: 'Lino' })).not.toBeInTheDocument();
+  });
+
+  it('ist überall dabei, wenn er eingeschaltet ist', async () => {
+    renderDock();
+    expect(await screen.findByTestId('lino-area')).toBeInTheDocument();
+  });
+
   it('lässt sich in den Einstellungen ausschalten', async () => {
-    renderOverview({ ...defaultPrefs, mascot: false });
-    expect(await screen.findByRole('heading', { name: 'Übersicht' })).toBeInTheDocument();
-    await screen.findByText('Stand ok');
-    expect(screen.queryByRole('button', { name: 'Lino anstupsen' })).not.toBeInTheDocument();
+    renderDock({ ...defaultPrefs, mascot: false });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByTestId('lino-area')).not.toBeInTheDocument();
+  });
+
+  it('sagt auf der Übersicht nicht dasselbe wie der Status oben', () => {
+    const r = report('warn', [item('warn')], { aiSummary: 'Der RAM ist knapp.' });
+    const line = lineFor(r, false, 0, true);
+    expect(line.text).not.toBe('Der RAM ist knapp.');
+    expect(line.text).not.toBe(r.summary);
+    expect(line.ai).toBe(false);
   });
 });

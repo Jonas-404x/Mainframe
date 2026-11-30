@@ -1,12 +1,11 @@
 import { Clock, Cpu, HardDrive, MemoryStick, Network, Shield, Thermometer } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { defaultPrefs, type CardId, type HistoryPoint, type StatusReport, type SystemStats } from '@mainframe/shared';
+import { defaultPrefs, type CardId, type HistoryPoint, type SystemStats } from '@mainframe/shared';
 import { api } from '../api/client.ts';
 import { useLive } from '../api/live.tsx';
 import { usePrefs } from '../api/prefs.tsx';
 import { useApps } from '../api/useApps.ts';
 import { AdGuardWidget } from '../components/AdGuardWidget.tsx';
-import { Lino } from '../components/Lino.tsx';
 import { StatusPanel } from '../components/StatusPanel.tsx';
 import { StatCard, type StatStatus } from '../components/StatCard.tsx';
 import { percent, rate, uptime, usedOfTotal } from '../format.ts';
@@ -53,8 +52,7 @@ const windowText = (minutes: number) =>
   minutes === 1 ? 'Minute' : minutes > 60 && minutes % 60 === 0 ? `${minutes / 60} Stunden` : `${minutes} Minuten`;
 
 export function Overview() {
-  const loadedPrefs = usePrefs().prefs;
-  const prefs = loadedPrefs ?? defaultPrefs;
+  const prefs = usePrefs().prefs ?? defaultPrefs;
   const [stats, setStats] = useState<SystemStats | null>(null);
   const [history, setHistory] = useState<HistoryPoint[]>([]);
   const [live, setLive] = useState<HistoryPoint[]>([]);
@@ -63,8 +61,6 @@ export function Overview() {
   const [statusKey, setStatusKey] = useState(0);
   const [shape, setShape] = useState<Shape>(readShape);
   const { apps, reload } = useApps();
-  const [status, setStatus] = useState<{ report: StatusReport | null; failed: boolean }>({ report: null, failed: false });
-  const onReport = useCallback((report: StatusReport | null, failed: boolean) => setStatus({ report, failed }), []);
 
   useLive(
     'stats',
@@ -218,7 +214,7 @@ export function Overview() {
     <section className="page">
       <h1>Übersicht</h1>
 
-      <StatusPanel apps={apps} refreshKey={statusKey} onReport={onReport} />
+      <StatusPanel apps={apps} refreshKey={statusKey} />
 
       <div className="grid">{prefs.cards.filter((c) => c.visible).map((c) => render(c.id))}</div>
 
@@ -238,9 +234,6 @@ export function Overview() {
           </div>
         </section>
       )}
-
-      {/* Erst nach dem Laden zeigen, damit er bei „aus“ nicht kurz aufblitzt. */}
-      {loadedPrefs?.mascot && <Lino report={status.report} failed={status.failed} />}
     </section>
   );
 }
