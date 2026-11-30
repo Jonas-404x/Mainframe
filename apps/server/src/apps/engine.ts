@@ -38,7 +38,7 @@ export interface AppEngine {
    * exklusiv: Start, Stopp, Neustart, Ändern und Entfernen dieser App warten so lange.
    */
   withStopped<T>(id: string, fn: () => Promise<T>): Promise<{ result: T; wasRunning: boolean }>;
-  followLogs(id: string, onLine: (line: string) => void, opts?: { tail?: number; onEnd?: () => void }): Promise<() => void>;
+  followLogs(id: string, onLine: (line: string) => void, opts?: { tail?: number; since?: number; onEnd?: () => void }): Promise<() => void>;
   values(id: string): Promise<Record<string, string>>;
   dockerStatus(): Promise<{ ok: boolean; message: string | null }>;
   /** CPU, RAM und Speicher pro installierter App; ohne Docker eine leere Liste. */
@@ -46,6 +46,8 @@ export interface AppEngine {
   /** Container-Zustand und letzte Log-Zeilen für die Diagnose. */
   inspect(id: string): Promise<AppInspect>;
   hooks: Map<string, AppHook>;
+  /** Meldet, wenn eine App anfängt oder aufhört zu starten, stoppen oder neu zu starten. */
+  onBusyChange?(cb: () => void): void;
 }
 
 export const UNEXPECTED_EXIT_MESSAGE = 'Die App ist unerwartet beendet.';
@@ -132,7 +134,8 @@ export function createAppEngine(deps: {
     if (!containers) return { ...base, state: 'error', error: DOCKER_DOWN_MESSAGE };
     const { state, error } = deriveState(containers.get(s.id), s);
     const health = state === 'running' ? deriveHealth(containers.get(s.id)) : undefined;
-    return { ...base, state, ...(health ? { health } : {}), error };
+    const b = busy.get(s.id);
+    return { ...base, state, ...(health ? { health } : {}), ...(b ? { busy: b } : {}), error };
   };
 
   // Speicherbelegung ist langsam zu ermitteln (docker df, Ordner durchgehen): höchstens einmal pro Minute,
@@ -191,9 +194,22 @@ export function createAppEngine(deps: {
     locks.set(id, run);
     return run;
   };
-  const doStart = action((d) => compose.start(d), false);
-  const doStop = action((d) => compose.stop(d), true);
-  const doRestart = action((d) => compose.restart(d), false);
+  // Was Mainframe gerade mit einer App tut: für „Fährt hoch …“ und Co. in der Oberfläche.
+  const busy = new Map<string, NonNullable<InstalledApp['busy']>>();
+  const busyListeners: (() => void)[] = [];
+  const marked = (kind: NonNullable<InstalledApp['busy']>, fn: (id: string) => Promise<void>) => async (id: string) => {
+    busy.set(id, kind);
+    busyListeners.forEach((cb) => cb());
+    try {
+      await fn(id);
+    } finally {
+      busy.delete(id);
+      busyListeners.forEach((cb) => cb());
+    }
+  };
+  const doStart = marked('starting', action((d) => compose.start(d), false));
+  const doStop = marked('stopping', action((d) => compose.stop(d), true));
+  const doRestart = marked('restarting', action((d) => compose.restart(d), false));
   const reconfigureNow = async (id: string, input: Record<string, unknown>): Promise<InstalledApp> => {
     const entry = entryOf(id);
     const old = await installed(id);
@@ -225,6 +241,7 @@ export function createAppEngine(deps: {
 
   return {
     hooks,
+    onBusyChange: (cb) => { busyListeners.push(cb); },
     // Ports mit dem Standard, der in dieser Umgebung wirklich gilt (Dev: devDefault).
     catalog: () =>
       catalog.map((c) => ({

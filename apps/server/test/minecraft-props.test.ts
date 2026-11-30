@@ -51,7 +51,9 @@ describe('Minecraft-Eigenschaften lesen und schreiben', () => {
   it('maskiert Sonderzeichen, Steuerzeichen und Unicode mit großen Hexziffern', () => {
     expect(escapeValue('\\\n=:#!§ü\t\r\0\x1F\x7F'))
       .toBe(String.raw`\\\n\=\:\#\!\u00A7\u00FC\u0009\u000D\u0000\u001F\u007F`);
-    expect(escapeValue(' Text ~')).toBe(' Text ~');
+    // Ein Leerzeichen am Anfang wird maskiert, sonst verschluckt es server.properties.
+    expect(escapeValue(' Text ~')).toBe(String.raw`\ Text ~`);
+    expect(parseProperties(updateProperties('', { motd: '   Mitte' })).get('motd')).toBe('   Mitte');
     expect(unescapeValue(escapeValue('😀'))).toBe('😀');
   });
 

@@ -1,5 +1,7 @@
 import { Check, Copy } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
+import type { DiscordInfo, PlayitInfo } from '@mainframe/shared';
 import { api } from '../../api/client.ts';
 import { copyText } from '../../api/clipboard.ts';
 import { useAppUsage } from '../../api/useAppUsage.ts';
@@ -14,7 +16,8 @@ export function OverviewPage() {
   const { app, info, status, icon } = useMinecraft();
   const usage = useAppUsage()?.get('minecraft');
   const [motd, setMotd] = useState<string | null>(null);
-  const [copied, setCopied] = useState<'ok' | 'failed' | null>(null);
+  const [copied, setCopied] = useState<{ which: 'friends' | 'lan'; ok: boolean } | null>(null);
+  const [friends, setFriends] = useState<string | null>(null);
   const running = app.state === 'running';
 
   useEffect(() => {
@@ -24,12 +27,32 @@ export function OverviewPage() {
     );
   }, []);
 
-  async function copy() {
-    if (!info?.address) return;
-    const ok = await copyText(info.address);
-    setCopied(ok ? 'ok' : 'failed');
+  // Adresse für Freunde: der playit.gg-Tunnel, sonst die im Discord eingetragene.
+  useEffect(() => {
+    void (async () => {
+      const playit = await api<PlayitInfo>('/api/minecraft/playit').catch(() => null);
+      const tunnels = playit?.tunnels.filter((t) => t.minecraft && !t.disabled) ?? [];
+      const tunnel = tunnels.find((t) => t.pointsHere) ?? tunnels[0];
+      if (tunnel) return setFriends(tunnel.address);
+      const discord = await api<DiscordInfo>('/api/discord').catch(() => null);
+      setFriends(discord?.address || null);
+    })();
+  }, []);
+
+  async function copy(which: 'friends' | 'lan', address: string) {
+    const ok = await copyText(address);
+    setCopied({ which, ok });
     setTimeout(() => setCopied(null), ok ? 1600 : 5000);
   }
+  const copyButton = (which: 'friends' | 'lan', address: string, label: string) => {
+    const done = copied?.which === which && copied.ok;
+    return (
+      <button type="button" className="button" onClick={() => void copy(which, address)} aria-label={label}>
+        {done ? <Check aria-hidden="true" size={16} /> : <Copy aria-hidden="true" size={16} />}
+        {done ? 'Kopiert' : 'Kopieren'}
+      </button>
+    );
+  };
 
   const started = status?.startedAt ? (Date.now() - Date.parse(status.startedAt)) / 1000 : null;
   const tps = status?.tps ?? null;
@@ -42,24 +65,34 @@ export function OverviewPage() {
           icon={icon}
           players={status?.online != null && status.max != null ? `${status.online}/${status.max}` : undefined}
         />
-        <div className="mc-connect-row">
+        {friends && (
+          <div className="mc-connect-row">
+            <div className="mc-connect-main">
+              <span className="hint">Für Freunde</span>
+              <span className="mc-address mono">{friends}</span>
+            </div>
+            {copyButton('friends', friends, 'Adresse für Freunde kopieren')}
+          </div>
+        )}
+        <div className={friends ? 'mc-connect-row mc-connect-lan' : 'mc-connect-row'}>
           <div className="mc-connect-main">
-            <span className="hint">Im Heimnetz verbinden</span>
-            <span className="mc-address mono">{info?.address ?? (info ? `Port ${info.port}` : ' ')}</span>
+            <span className="hint">Im Heimnetz</span>
+            <span className={friends ? 'mono' : 'mc-address mono'}>{info?.address ?? (info ? `Port ${info.port}` : ' ')}</span>
             {info && (
               <span className="secondary small">
                 {TYPE_LABEL[info.serverType]} {info.version} · {info.memory.replace('G', ' GB')} RAM
+                {!friends && (
+                  <>
+                    {' · '}
+                    <Link to="/minecraft/internet">Adresse für Freunde einrichten</Link>
+                  </>
+                )}
               </span>
             )}
           </div>
-          {info?.address && (
-            <button type="button" className="button" onClick={() => void copy()} aria-label="Adresse kopieren">
-              {copied === 'ok' ? <Check aria-hidden="true" size={16} /> : <Copy aria-hidden="true" size={16} />}
-              {copied === 'ok' ? 'Kopiert' : 'Kopieren'}
-            </button>
-          )}
+          {info?.address && copyButton('lan', info.address, 'Heimnetz-Adresse kopieren')}
         </div>
-        {copied === 'failed' && (
+        {copied && !copied.ok && (
           <p className="error small mc-connect-note" role="alert">
             Kopieren ging nicht. Markier die Adresse und kopier sie von Hand.
           </p>

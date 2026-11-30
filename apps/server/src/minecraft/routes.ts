@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { Transform, type Readable } from 'node:stream';
-import { actionCommands, commandFailed, createSkinCache, isPlayerName, isUuid, listPlayers, OFFLINE_ACTIONS, parseListUuids, PLAYER_ACTIONS, readStats, safeLevelName } from './players.ts';
+import { actionCommands, commandFailed, createSkinCache, isPlayerName, isUuid, listPlayers, OFFLINE_ACTIONS, parseListUuids, PLAYER_ACTIONS, playerDir, readStats, safeLevelName } from './players.ts';
 import { isIp, liveVitals, readBannedIps, readChat } from './player-info.ts';
 import { playerVitals, readNbt } from './nbt.ts';
 import type { MinecraftBannedIp, MinecraftChatLine, MinecraftPlayerAction, MinecraftPlayers, MinecraftPlayerVitals } from '@mainframe/shared';
@@ -417,7 +417,8 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
       const p = await knownPlayer(req.params.uuid);
       if (p.online) return liveVitals(p.name, rcon);
       // Offline: Stand beim letzten Speichern aus playerdata/<uuid>.dat.
-      const buf = await readInside(dataDir(), [await levelName(), 'playerdata', `${p.uuid}.dat`], 4 * 1024 * 1024).catch(() => null);
+      const lv = await levelName();
+      const buf = await readInside(dataDir(), [lv, ...(await playerDir(dataDir(), lv, 'data')), `${p.uuid}.dat`], 4 * 1024 * 1024).catch(() => null);
       if (!buf) throw new MainframeError('not_found', 'Für diesen Spieler gibt es noch keine Spielerdatei.', 404);
       try {
         return { live: false, ...playerVitals(readNbt(buf)) };

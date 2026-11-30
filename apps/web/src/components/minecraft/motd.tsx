@@ -49,8 +49,7 @@ export const visibleLength = (line: string) => [...fromEditor(line).replace(/§[
 
 // Zentrieren wie bei GommeHD: gemeinsam mit dem Server (Offline-Hinweis), deshalb in shared.
 export { centerMotd, isCentered, MOTD_WIDTH, motdLineWidth, uncenterMotd } from '@mainframe/shared';
-import { isCentered } from '@mainframe/shared';
-const stripLead = (line: string) => line.replace(/^ +/, '');
+import { isCentered, stripMotdPadding as stripLead } from '@mainframe/shared';
 
 interface Style {
   color?: string;

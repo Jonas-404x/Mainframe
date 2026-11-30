@@ -16,10 +16,15 @@ const charWidth = (ch: string, bold: boolean) => {
   return base + (bold ? 1 : 0);
 };
 
-/** Pixelbreite einer Zeile mit §-Codes, so wie Minecraft sie zeichnet. */
-export function motdLineWidth(line: string): number {
-  let bold = false;
-  let w = 0;
+/** Pixelbreite einer Zeile mit §-Codes, so wie Minecraft sie zeichnet. Fett kann aus der Zeile davor weiterlaufen. */
+export function motdLineWidth(line: string, startBold = false): number {
+  return measure(line, startBold).width;
+}
+
+/** Breite und ob am Ende noch fett gilt (Minecraft setzt das am Zeilenumbruch nicht zurück). */
+function measure(line: string, startBold: boolean): { width: number; bold: boolean } {
+  let bold = startBold;
+  let width = 0;
   const chars = [...line];
   for (let i = 0; i < chars.length; i++) {
     if (chars[i] === '§' && i + 1 < chars.length) {
@@ -28,30 +33,40 @@ export function motdLineWidth(line: string): number {
       else if (/[0-9a-f]/.test(code) || code === 'r') bold = false;
       continue;
     }
-    w += charWidth(chars[i]!, bold);
+    width += charWidth(chars[i]!, bold);
   }
-  return w;
+  return { width, bold };
 }
 
-const stripLead = (line: string) => line.replace(/^ +/, '');
+/** Entfernt die Leerzeichen zum Zentrieren (und das §r davor, siehe centerMotd). */
+export const stripMotdPadding = (line: string) => line.replace(/^(?:§r)? +/, '');
 
-/** Setzt vor jede Zeile so viele Leerzeichen, dass sie in der Serverliste mittig steht. */
+/**
+ * Setzt vor jede Zeile so viele Leerzeichen, dass sie in der Serverliste mittig steht.
+ * Die erste Zeile beginnt mit §r: server.properties schluckt sonst die Leerzeichen direkt nach „motd=“.
+ * Läuft Fett aus der Zeile davor weiter, sind auch die Leerzeichen fett und damit breiter.
+ */
 export function centerMotd(motd: string): string {
+  let bold = false;
   return motd
     .split('\n')
-    .map((raw) => {
-      const line = stripLead(raw);
+    .map((raw, i) => {
+      const line = stripMotdPadding(raw);
+      const carried = bold;
+      bold = measure(line, carried).bold;
       if (!line) return line;
-      const pad = Math.max(0, Math.round((MOTD_WIDTH - motdLineWidth(line)) / 2 / SPACE));
-      return ' '.repeat(pad) + line;
+      const space = SPACE + (carried ? 1 : 0);
+      const pad = Math.max(0, Math.round((MOTD_WIDTH - motdLineWidth(line, carried)) / 2 / space));
+      if (pad === 0) return line;
+      return (i === 0 ? '§r' : '') + ' '.repeat(pad) + line;
     })
     .join('\n');
 }
 
 /** Gilt als zentriert, wenn jede nicht leere Zeile mit mindestens zwei Leerzeichen beginnt. */
 export function isCentered(motd: string): boolean {
-  const lines = motd.split('\n').filter((l) => l.trim());
-  return lines.length > 0 && lines.every((l) => l.startsWith('  '));
+  const lines = motd.split('\n').filter((l) => l.replace(/^§r/, '').trim());
+  return lines.length > 0 && lines.every((l) => /^(?:§r)? {2}/.test(l));
 }
 
-export const uncenterMotd = (motd: string) => motd.split('\n').map(stripLead).join('\n');
+export const uncenterMotd = (motd: string) => motd.split('\n').map(stripMotdPadding).join('\n');

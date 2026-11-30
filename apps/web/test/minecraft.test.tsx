@@ -296,6 +296,26 @@ describe('Minecraft-Panel', () => {
     expect(sent).toEqual([{ url: '/api/minecraft/worlds/upload?file=Meine%20Insel.zip', type: 'application/zip' }]);
   });
 
+  it('Stoppen fragt erst nach und ist rot', async () => {
+    const user = userEvent.setup();
+    const { calls } = renderPage([running], { 'POST /api/apps/minecraft/stop': () => ({ status: 204 }) });
+    const stop = await screen.findByRole('button', { name: 'Stoppen' });
+    expect(stop).toHaveClass('button-destructive');
+    await user.click(stop);
+    const dialog = await screen.findByRole('dialog', { name: 'Server stoppen?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
+    expect(calls.some((c) => c.path === '/api/apps/minecraft/stop')).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Stoppen' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Stoppen' }));
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/apps/minecraft/stop')).toBe(true));
+  });
+
+  it('zeigt statt der Knöpfe, dass der Server hochfährt', async () => {
+    renderPage([{ ...running, health: 'starting' }]);
+    expect((await screen.findAllByText('Fährt hoch …')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Stoppen' })).not.toBeInTheDocument();
+  });
+
   it('Löschen mit Daten verlangt das Bestätigungswort', async () => {
     const user = userEvent.setup();
     const { calls } = renderPage([running], { 'DELETE /api/apps/minecraft': () => ({ status: 204 }) }, '/minecraft/software');

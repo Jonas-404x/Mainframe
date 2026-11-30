@@ -505,6 +505,11 @@ a.mc-nav-item:active {
 /* MOTD-Editor */
 .mc-codes {
   display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mc-codes-row {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
@@ -1225,4 +1230,23 @@ a.mc-nav-item:active {
   flex-direction: column;
   flex: 1;
   min-width: 0;
+}
+
+/* Server fährt hoch, stoppt oder startet neu: statt der Knöpfe */
+.mc-phase {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-m);
+  background: var(--warn-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Heimnetz-Adresse unter der für Freunde: kleiner, mit Trennlinie */
+.mc-connect-lan {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--separator);
 }

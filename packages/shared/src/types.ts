@@ -127,6 +127,8 @@ export interface InstalledApp {
   state: AppState;
   /** Gesundheit laut Healthcheck der Container; fehlt, wenn die App keinen hat. */
   health?: 'healthy' | 'unhealthy' | 'starting';
+  /** Mainframe startet, stoppt oder startet die App gerade neu (Container-Zustand hinkt hinterher). */
+  busy?: 'starting' | 'stopping' | 'restarting';
   error: string | null;
   /** Nur ":<port><pfad>" – den Host setzt der Browser davor (siehe apps/web/src/api/webUi.ts). */
   webUiUrl: string | null;

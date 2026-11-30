@@ -5,6 +5,7 @@ import type { WsHub } from '../ws/hub.ts';
 import type { AppEngine } from './engine.ts';
 
 type IdParams = { Params: { id: string } };
+const WATCH_MS = 4000;
 
 /** onUserAction: du hast eine App gestartet/gestoppt – der Verlauf zählt das nicht als Absturz. */
 export function registerAppRoutes(
@@ -20,6 +21,21 @@ export function registerAppRoutes(
       req.log.warn({ err }, 'App-Liste konnte nicht verschickt werden');
     }
   };
+
+  // Zustand live an alle Fenster: auch wenn jemand über Discord startet oder der Server gerade hochfährt.
+  let lastSent = '';
+  const watch = async () => {
+    const list = await engine.list().catch(() => null);
+    if (!list) return;
+    const sig = JSON.stringify(list.map((a) => [a.id, a.state, a.health, a.busy, a.error]));
+    if (sig === lastSent) return;
+    lastSent = sig;
+    hub.broadcast({ type: 'apps', data: list });
+  };
+  engine.onBusyChange?.(() => void watch());
+  const watcher = setInterval(() => void watch(), WATCH_MS);
+  watcher.unref();
+  app.addHook('onClose', async () => clearInterval(watcher));
 
   app.get('/api/catalog', async () => engine.catalog());
   app.get('/api/system/docker', async () => engine.dockerStatus());

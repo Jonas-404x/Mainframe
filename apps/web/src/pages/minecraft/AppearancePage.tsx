@@ -101,15 +101,19 @@ export function AppearancePage() {
             onChange={(v) => setCenter(v === 'center')}
           />
         <div className="mc-codes" role="toolbar" aria-label="Farben und Schrift">
-          {MOTD_COLORS.map(([c, name, hex]) => (
-            <button key={c} type="button" className="mc-code mc-code-color" style={{ background: hex }} title={`${name} (&${c})`} aria-label={name} onClick={() => insert(`&${c}`)} />
-          ))}
-          <span className="mc-codes-sep" aria-hidden="true" />
-          {MOTD_FORMATS.map(([c, name]) => (
-            <button key={c} type="button" className={`mc-code mc-code-fmt mc-fmt-${c}`} title={`${name} (&${c})`} aria-label={name} onClick={() => insert(`&${c}`)}>
-              {c === 'r' ? '↺' : 'A'}
-            </button>
-          ))}
+          <div className="mc-codes-row">
+            {MOTD_COLORS.map(([c, name, hex]) => (
+              <button key={c} type="button" className="mc-code mc-code-color" style={{ background: hex }} title={`${name} (&${c})`} aria-label={name} onClick={() => insert(`&${c}`)} />
+            ))}
+          </div>
+          {/* Schrift immer in eigener Reihe unter den Farben, egal wie breit das Fenster ist. */}
+          <div className="mc-codes-row">
+            {MOTD_FORMATS.map(([c, name]) => (
+              <button key={c} type="button" className={`mc-code mc-code-fmt mc-fmt-${c}`} title={`${name} (&${c})`} aria-label={name} onClick={() => insert(`&${c}`)}>
+                {c === 'r' ? '↺' : 'A'}
+              </button>
+            ))}
+          </div>
         </div>
         </div>
         <textarea

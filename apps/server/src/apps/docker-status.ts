@@ -28,7 +28,7 @@ export interface AppInspect {
 export interface DockerStatus {
   ping(): Promise<boolean>;
   containersByApp(): Promise<Map<string, { state: string; health?: Health }[]>>;
-  followLogs(appId: string, onLine: (line: string) => void, opts?: { tail?: number; onEnd?: () => void }): Promise<() => void>;
+  followLogs(appId: string, onLine: (line: string) => void, opts?: { tail?: number; since?: number; onEnd?: () => void }): Promise<() => void>;
   /** CPU und RAM pro App (alle Container zusammen). */
   usage(): Promise<Map<string, { cpuPercent: number; memBytes: number }>>;
   /** Speicherbelegung wie `docker system df` (langsam). */
@@ -126,7 +126,7 @@ export function createDockerStatus(docker: Docker = new Docker()): DockerStatus 
       const streams: NodeJS.ReadableStream[] = [];
       for (const c of list) {
         const container = docker.getContainer(c.Id);
-        const raw = (await container.logs({ follow: true, stdout: true, stderr: true, tail: opts?.tail ?? 200 })) as NodeJS.ReadableStream;
+        const raw = (await container.logs({ follow: true, stdout: true, stderr: true, ...(opts?.since ? { since: opts.since } : { tail: opts?.tail ?? 200 }) })) as NodeJS.ReadableStream;
         const out = new PassThrough();
         docker.modem.demuxStream(raw, out, out);
         let buf = '';

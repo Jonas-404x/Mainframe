@@ -60,7 +60,7 @@ describe('Offline-Hinweis', () => {
   it('bleibt zentriert, wenn die Beschreibung zentriert ist', () => {
     const out = offlineMotd({ ...view, motd: ' '.repeat(31) + '§6Hallo' });
     expect(isCentered(out)).toBe(true);
-    expect(out.split('\n')[0]!.trimStart()).toBe('§6Hallo§r §c● Offline');
+    expect(out.split('\n')[0]!.replace(/^§r +/, '')).toBe('§6Hallo§r §c● Offline');
   });
 
   it('beantwortet die Serverliste und den Ping wie ein Minecraft-Server', async () => {
