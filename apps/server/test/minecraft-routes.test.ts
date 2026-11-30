@@ -717,6 +717,20 @@ describe('Minecraft Backups', () => {
     const list = (await app.inject({ method: 'GET', url: '/api/minecraft/backups', headers: { cookie } })).json();
     expect(list.schedules).toEqual({ backup: { enabled: true, time: '04:00', keep: 3 }, restart: { enabled: false, time: '05:00' } });
   });
+
+  it('speichert Chat-Nachrichten und sendet eine zum Ausprobieren', async () => {
+    const { app, cookie, compose } = await setup();
+    compose.execFn = () => 'ok';
+    const put = (payload: unknown) => app.inject({ method: 'PUT', url: '/api/minecraft/broadcasts', headers: { cookie }, payload: payload as object });
+    expect((await put([{ text: 'x', everyMin: 5, enabled: true }])).statusCode).toBe(400);
+    const ok = await put([{ id: 'neu-1', text: 'Discord: hier', everyMin: 60, enabled: true }]);
+    expect(ok.statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/api/minecraft/broadcasts', headers: { cookie } })).json()).toEqual([{ id: 'neu-1', text: 'Discord: hier', everyMin: 60, enabled: true }]);
+    const send = await app.inject({ method: 'POST', url: '/api/minecraft/broadcasts/send', headers: { cookie }, payload: { text: 'Hallo "alle"' } });
+    expect(send.statusCode).toBe(200);
+    expect(compose.calls.at(-1)).toContain('tellraw @a');
+    expect((await app.inject({ method: 'POST', url: '/api/minecraft/broadcasts/send', headers: { cookie }, payload: { text: '' } })).statusCode).toBe(400);
+  });
 });
 
 describe('Minecraft Dateibrowser', () => {
