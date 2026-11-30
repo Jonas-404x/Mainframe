@@ -10,6 +10,7 @@ import {
   addressEmbed, errorEmbed, helpEmbed, infoCards, isTopCategory, onlineEmbed, playtimeEmbed, resolveCardChannels, statsEmbed, topEmbed, versionEmbed,
   joinDmEmbed, startEmbed, watchEmbed, type Channel, type CommandCall, type Embed, type ServerFacts, type StartResult,
 } from './commands.ts';
+import { germanTitles, readAdvancements } from '../minecraft/advancements.ts';
 import { discordTellraw, motdToAnsi, parseMcLine, type McEvent } from './mclog.ts';
 import { shouldNotify, toggleWatch, watchersOf, watchesOf } from './watch.ts';
 import type { CardKey, DiscordConfigStore, DiscordEvents } from './settings.ts';
@@ -158,6 +159,8 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
     // Bescheid sagen kommt immer, auch wenn Beitritte im Kanal ausgeschaltet sind.
     if (e.type === 'join') post(b, e.player, (uuid) => notifyWatchers(b, e.player, uuid));
     if (!deps.config.get().events[TOGGLE[e.type]]) return;
+    // Erfolge kommen aus den Fortschritts-Dateien (pollAdvancements), Minecraft 26 schreibt sie nicht mehr ins Log.
+    if (e.type === 'advancement') return;
     if (e.type === 'chat') {
       post(b, e.player, async (uuid) => {
         const badge = badgeFor(await readBadges(path.dirname(dataDir())), uuid)?.label;
@@ -218,6 +221,34 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
   }
 
   // ---- Slash-Befehle: nur lesen, nie einen Discord-Text in einen Minecraft-Befehl stecken. ----
+  // Erfolge: alle 60 Sekunden die Fortschritts-Dateien ansehen. Beim ersten Mal nur merken, was es schon gibt.
+  let advSeen: Set<string> | null = null;
+  let advAt = 0;
+  const ADV_WORD = { task: 'den Fortschritt', goal: 'das Ziel', challenge: 'die Herausforderung' } as const;
+  async function pollAdvancements() {
+    const b = bridge;
+    if (!b || Date.now() - advAt < 60_000) return;
+    advAt = Date.now();
+    const lvl = await level();
+    const world = path.join(dataDir(), lvl);
+    const names = new Map((await listPlayers(dataDir(), lvl, null).catch(() => [])).map((p) => [p.uuid, p.name]));
+    const key = (a: { uuid: string; at: number }) => `${a.uuid}|${a.at}`;
+    const all = await readAdvancements(world, names, {}, 500);
+    if (advSeen === null) { advSeen = new Set(all.map(key)); return; }
+    const fresh = all.filter((a) => !advSeen!.has(key(a)));
+    for (const a of fresh) advSeen.add(key(a));
+    // Nur Frisches (falls Mainframe länger aus war, kein Schwall alter Erfolge).
+    const recent = fresh.filter((a) => a.at > Date.now() - 6 * 3_600_000);
+    if (!recent.length || !deps.config.get().events.advancement) return;
+    const values = await deps.engine.values(MINECRAFT_ID).catch(() => ({}) as Record<string, string>);
+    const titles = await germanTitles(path.dirname(dataDir()), values.version ?? '');
+    const named = new Map((await readAdvancements(world, names, titles, 500)).map((a) => [key(a), a]));
+    for (const r of recent.reverse()) {
+      const a = named.get(key(r)) ?? r;
+      await b.postEvent({ kind: 'advancement', player: a.player, text: `${a.player} hat ${ADV_WORD[a.kind]} [${a.title}] geschafft`, uuid: a.uuid }).catch(() => {});
+    }
+  }
+
   async function level() {
     const buf = await readRegular(path.join(dataDir(), 'server.properties'), MAX_PROPS).catch(() => null);
     return safeLevelName(parseProperties(buf?.toString('utf8') ?? '').get('level-name'));
@@ -402,6 +433,7 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
       if (state !== 'connected') return;
       await syncLogs();
       await pushStatus().catch(() => log('Discord: Status ging nicht'));
+      await pollAdvancements().catch(() => {});
     }),
     stop: () => serial(async () => {
       await shutdown();
