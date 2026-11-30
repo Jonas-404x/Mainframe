@@ -118,6 +118,8 @@ export interface ServerFacts {
   version?: string;
   serverType?: string;
   address?: string;
+  /** Statistik aller Spieler, für die Bestenliste. */
+  top?: { name: string; stats: MinecraftPlayerStats }[];
 }
 
 const versionText = (f: ServerFacts) => (f.version ? `${f.version} (Java Edition${f.serverType ? ` · ${f.serverType}` : ''})` : 'unbekannt');
@@ -255,6 +257,7 @@ const PURPOSE: Record<InfoKey, string> = {
   befehle: 'Befehle für den Bot, z. B. /stats',
   willkommen: 'Hier bist du gerade',
   screenshots: 'Zeig deine besten Bilder aus dem Spiel',
+  bestenliste: 'Wer am längsten spielt und am meisten abbaut',
 };
 
 // Woran der Bot einen Kanal erkennt, wenn keiner fest eingestellt ist. Verglichen wird ohne Emojis und Zeichen.
@@ -265,6 +268,7 @@ const KEYWORDS: Record<CardKey, string[]> = {
   befehle: ['befehle', 'commands', 'botbefehle', 'botcommands'],
   adresse: ['serveradresse', 'adresse', 'address', 'serverip', 'ip'],
   screenshots: ['screenshots', 'screenshot', 'bilder', 'fotos', 'clips', 'media', 'medien'],
+  bestenliste: ['bestenliste', 'leaderboard', 'rangliste', 'ranking', 'highscore', 'highscores', 'top'],
 };
 // Ganze Wörter vergleichen („new-seeds“ ist nicht „news“), dazu der ganze Name ohne Zeichen („server-adresse“ = „serveradresse“).
 // NFKC macht aus Zierschrift normale Buchstaben: „𝗪𝗜𝗟𝗟𝗞𝗢𝗠𝗠𝗘𝗡“ wird „WILLKOMMEN“.
@@ -336,6 +340,26 @@ export function rulesCard(rules: string): Embed {
   };
 }
 
+/** Bestenliste als Karte: die Top 5 in drei Kategorien. Ändert sich nur, wenn sich die Werte ändern. */
+const CARD_TOP: TopCategory[] = ['spielzeit', 'abgebaut', 'kills'];
+export function leaderboardCard(players: { name: string; stats: MinecraftPlayerStats }[]): Embed {
+  const fields = CARD_TOP.map((cat) => {
+    const value = TOP_VALUE[cat];
+    const ranked = players.filter((p) => value(p.stats) > 0).sort((a, b) => value(b.stats) - value(a.stats) || a.name.localeCompare(b.name)).slice(0, 5);
+    return {
+      name: TOP_CATEGORIES.find((c) => c.value === cat)!.label,
+      value: ranked.length ? ranked.map((p, i) => `${MEDAL[i] ?? `${i + 1}.`} ${p.name} · ${TOP_FORMAT[cat](value(p.stats))}`).join(NL) : 'Noch keine Werte.',
+      inline: true,
+    };
+  });
+  return {
+    color: COLOR_ONLINE,
+    title: '🏆 Bestenliste',
+    description: 'Wird aktualisiert, sobald jemand den Server verlässt. Mehr mit `/top`.',
+    fields,
+  };
+}
+
 export function screenshotsCard(): Embed {
   return {
     color: COLOR_ONLINE,
@@ -383,5 +407,6 @@ export function infoCards(s: CardInput, facts: ServerFacts, channels: Channel[] 
   add('adresse', { ...a, fields: a.fields?.filter((f) => !f.name.includes('Gerade')) });
   add('updates', updatesCard());
   add('screenshots', screenshotsCard());
+  add('bestenliste', leaderboardCard(facts.top ?? []));
   return cards.map((c) => ({ ...c, embed: { ...c.embed, footer: { text: infoFooter(c.key) } } }));
 }

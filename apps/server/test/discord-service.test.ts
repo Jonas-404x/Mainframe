@@ -413,7 +413,7 @@ describe('Discord-Routen', () => {
       ];
       expect(resolveCardChannels({}, fancy, [])).toEqual({
         willkommen: '600000000000000001', regeln: '600000000000000002', updates: '600000000000000003',
-        adresse: '600000000000000004', befehle: '600000000000000005', screenshots: '600000000000000006',
+        adresse: '600000000000000004', befehle: '600000000000000005', screenshots: '600000000000000006', bestenliste: null,
       });
     });
 

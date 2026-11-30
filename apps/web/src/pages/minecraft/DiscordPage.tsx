@@ -16,6 +16,7 @@ const CARDS: { key: DiscordCardKey; label: string; hint: string }[] = [
   { key: 'adresse', label: 'Serveradresse', hint: 'Adresse, Version und wie man beitritt.' },
   { key: 'updates', label: 'Updates', hint: 'Wofür der Kanal da ist.' },
   { key: 'screenshots', label: 'Screenshots', hint: 'Wofür der Kanal da ist und wie man Screenshots macht.' },
+  { key: 'bestenliste', label: 'Bestenliste', hint: 'Top 5 nach Spielzeit, abgebauten Blöcken und Mob-Kills, aktualisiert sich selbst.' },
 ];
 const AUTO = '';
 const OFF = 'off';

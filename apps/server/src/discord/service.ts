@@ -130,6 +130,8 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
     if (e.type === 'join') online.add(e.player);
     if (e.type === 'leave') online.delete(e.player);
     if (e.type === 'join' || e.type === 'leave' || e.type === 'stop') void serial(pushStatus).catch(() => log('Discord: Status ging nicht'));
+    // Die Statistik schreibt der Server erst kurz nach dem Verlassen: Bestenliste danach nochmal.
+    if (e.type === 'leave') setTimeout(() => void serial(pushStatus).catch(() => {}), 15_000).unref?.();
     if (!deps.config.get().events[TOGGLE[e.type]]) return;
     if (e.type === 'chat') {
       post(b, e.player, async (uuid) => {
@@ -186,7 +188,8 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
       icon,
     });
     const s = deps.config.get();
-    await bridge.setCards(infoCards(s, { online: isOnline, version: values.version || undefined, serverType: typeName(values.serverType), address: s.address || undefined }, bridge.channels()));
+    const top = await readAllStats(dataDir(), await level()).catch(() => []);
+    await bridge.setCards(infoCards(s, { online: isOnline, version: values.version || undefined, serverType: typeName(values.serverType), address: s.address || undefined, top }, bridge.channels()));
   }
 
   // ---- Slash-Befehle: nur lesen, nie einen Discord-Text in einen Minecraft-Befehl stecken. ----
