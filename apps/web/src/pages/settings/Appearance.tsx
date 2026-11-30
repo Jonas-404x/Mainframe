@@ -1,7 +1,7 @@
 import { Check } from 'lucide-react';
 import { ACCENTS, defaultPrefs, type Accent } from '@mainframe/shared';
 import { usePrefs } from '../../api/prefs.tsx';
-import { Choice, Group, Row, useSave } from './Row.tsx';
+import { Choice, Group, Row, Switch, useSave } from './Row.tsx';
 
 const ACCENT_NAMES: Record<Accent, string> = { blue: 'Blau', teal: 'Türkis', violet: 'Violett', pink: 'Pink', orange: 'Orange', green: 'Grün' };
 
@@ -26,6 +26,11 @@ export function Appearance() {
         </Row>
         <Row label="Dichte" hint="Kompakt zeigt mehr auf einmal.">
           <Choice label="Dichte" value={prefs.density} options={[{ value: 'normal', label: 'Normal' }, { value: 'compact', label: 'Kompakt' }]} onChange={(v) => void save({ density: v })} />
+        </Row>
+      </Group>
+      <Group footer="Lino sitzt auf der Übersicht und zeigt mit seiner Laune, wie es dem Server geht.">
+        <Row label="Lino zeigen">
+          <Switch label="Lino zeigen" checked={prefs.mascot} onChange={(v) => void save({ mascot: v })} />
         </Row>
       </Group>
       <Group title="Werte">

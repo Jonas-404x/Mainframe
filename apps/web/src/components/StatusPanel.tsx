@@ -24,7 +24,16 @@ function AiMark() {
 }
 
 /** Oben auf der Übersicht: läuft alles, und wo muss ich mich kümmern? */
-export function StatusPanel({ apps, refreshKey = 0 }: { apps: InstalledApp[] | null; refreshKey?: number }) {
+export function StatusPanel({
+  apps,
+  refreshKey = 0,
+  onReport,
+}: {
+  apps: InstalledApp[] | null;
+  refreshKey?: number;
+  /** Bekommt jeden neuen Stand (z. B. für Lino). */
+  onReport?: (report: StatusReport | null, failed: boolean) => void;
+}) {
   const [report, setReport] = useState<StatusReport | null>(null);
   const [failed, setFailed] = useState(false);
   const [diagnose, setDiagnose] = useState<{ target: string; title: string } | null>(null);
@@ -78,6 +87,10 @@ export function StatusPanel({ apps, refreshKey = 0 }: { apps: InstalledApp[] | n
     }
     void load();
   };
+
+  useEffect(() => {
+    onReport?.(report, failed);
+  }, [report, failed, onReport]);
 
   useEffect(() => {
     void load();

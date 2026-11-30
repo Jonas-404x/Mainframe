@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Lino, the Mainframe mascot
+
+- **Lino**, a pixel penguin, sits on the overview and shows with his mood how the server is doing: happy when everything runs, stressed on warnings, sad on a problem, angry when several things break or an app keeps crashing
+- Several hand-tuned animations per mood (he sits or stands, grins, waves, hops, sweats, cries under a rain cloud, tears his feathers, throws himself on the floor) and a happy jump with hearts when you click him
+- A speech bubble types the AI headline (✦) with the same cursor as the status, otherwise the status or a friendly line
+- Can be switched off under Settings → Appearance; with reduced motion he holds still
+
 ### Mainframe channels in Discord
 
 - **Systemstatus**: a card about the home server itself: uptime, temperature, every service with a traffic light (and why it is down), free space per disk
