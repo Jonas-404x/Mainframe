@@ -173,7 +173,7 @@ describe('Badges', () => {
       'GET /api/minecraft/banned-ips': () => ({ json: [] }),
       'GET /api/minecraft/badges': () => ({ json: state }),
       'PUT /api/minecraft/badges': (b) => {
-        const list = (b as { badges: typeof ADMIN[] }).badges.map((x, i) => ({ colorName: false, bold: false, ...x, id: x.id ?? `new0000${i}` }));
+        const list = (b as { badges: typeof ADMIN[] }).badges.map((x, i) => ({ ...x, id: x.id ?? `new0000${i}` }));
         state = { badges: list, players: state.players };
         return { json: { ...state, applied: true } };
       },

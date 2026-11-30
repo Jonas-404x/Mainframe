@@ -14,6 +14,7 @@ import { createKioskStore } from './kiosk/store.ts';
 import { registerPlayit } from './minecraft/playit.ts';
 import { registerMinecraft } from './minecraft/routes.ts';
 import { registerOfflineNotice } from './minecraft/offline-notice.ts';
+import { createRealShareSystem } from './share/system.ts';
 
 const config = loadConfig();
 fs.mkdirSync(config.dataRoot, { recursive: true });
@@ -28,7 +29,15 @@ const engine = createAppEngine({
 });
 
 registerAdguardHook(engine);
-const minecraftRoutes = registerMinecraft(engine);
+// Backups landen im Netzlaufwerk-Ordner auf der USB-Festplatte (auf dem PC sichtbar).
+const minecraftRoutes = registerMinecraft(engine, {
+  backup: {
+    dir: path.join(config.shareRoot, 'Minecraft-Backups'),
+    mount: config.shareMount,
+    isMounted: createRealShareSystem().isMounted,
+    label: 'Netzlaufwerk Mainframe › Minecraft-Backups',
+  },
+});
 // Schlüssel für den Server-Monitor: einmal anlegen, dann bleibt er (siehe docs/server-monitor.md).
 const kiosk = createKioskStore(db, config.dataRoot, (m) => console.warn(m));
 kiosk.ensureKey();

@@ -442,6 +442,36 @@ export interface MinecraftBadges {
   players: Record<string, { badge: string; name: string }>;
 }
 
+export interface MinecraftBackup {
+  /** Dateiname im Backup-Ordner. */
+  name: string;
+  world: string;
+  kind: 'manuell' | 'auto';
+  /** Zeitpunkt aus dem Dateinamen, ISO. */
+  at: string;
+  bytes: number;
+}
+
+export interface MinecraftSchedules {
+  backup: { enabled: boolean; time: string; keep: number };
+  restart: { enabled: boolean; time: string };
+}
+
+export interface MinecraftBackups {
+  /** false: Festplatte nicht eingebunden. */
+  diskMounted: boolean;
+  /** Ordner, wie er auf dem PC im Netzlaufwerk heißt. */
+  folder: string;
+  freeBytes: number | null;
+  backups: MinecraftBackup[];
+  busy: boolean;
+  schedules: MinecraftSchedules;
+  /** Letzter Lauf der Zeitpläne, Tag (YYYY-MM-DD). */
+  lastRun: { backup?: string; restart?: string };
+  /** Letzter Fehler beim automatischen Backup. */
+  lastError: string | null;
+}
+
 export interface MinecraftPlayerStats {
   playTimeSeconds: number;
   deaths: number;

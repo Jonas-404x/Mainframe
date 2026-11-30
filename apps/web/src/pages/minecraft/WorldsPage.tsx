@@ -228,7 +228,7 @@ function WorldUpload({ onDone }: { onDone: () => void }) {
   );
 }
 
-function SwitchWorldDialog({ world, onClose, onDone }: { world: MinecraftWorld; onClose: () => void; onDone: () => void }) {
+export function SwitchWorldDialog({ world, onClose, onDone }: { world: MinecraftWorld; onClose: () => void; onDone: () => void }) {
   const { app, reload, bumpEpoch } = useMinecraft();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

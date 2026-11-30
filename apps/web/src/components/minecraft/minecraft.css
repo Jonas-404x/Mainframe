@@ -1304,3 +1304,46 @@ a.mc-nav-item:active {
   flex: none;
   font-size: 0.6875rem;
 }
+
+/* Backups und Zeitpläne */
+.mc-backup-disk {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+}
+.mc-backup-disk svg {
+  flex: none;
+}
+.mc-sched-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: 1.0625rem;
+}
+.mc-sched-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.mc-sched-row .field {
+  min-width: 160px;
+}
+.mc-sched-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+}
+.mc-mods li.mc-backup-row {
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
+}
+.mc-backup-when {
+  display: flex;
+  flex: 1 1 10rem;
+  flex-direction: column;
+  min-width: 10rem;
+  white-space: nowrap;
+}
