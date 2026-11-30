@@ -1,6 +1,6 @@
 import {
   Archive, Blocks, CalendarClock, FolderOpen, Gauge, Globe2, LoaderCircle, MessageCircle, Radio, Palette, Pickaxe, Play, RotateCw,
-  Server, SlidersHorizontal, Square, SquareTerminal, Users, type LucideIcon,
+  Server, SlidersHorizontal, Square, SquareTerminal, Trophy, Users, type LucideIcon,
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type ComponentType } from 'react';
 import { Navigate, NavLink, useLocation } from 'react-router';
@@ -21,6 +21,7 @@ import { WorldsPage } from './minecraft/WorldsPage.tsx';
 import { BackupsPage } from './minecraft/BackupsPage.tsx';
 import { SchedulesPage } from './minecraft/SchedulesPage.tsx';
 import { FilesPage } from './minecraft/FilesPage.tsx';
+import { LeaderboardPage } from './minecraft/LeaderboardPage.tsx';
 import { DiscordPage } from './minecraft/DiscordPage.tsx';
 import { InternetPage } from './minecraft/InternetPage.tsx';
 import { PlayersPage } from './minecraft/PlayersPage.tsx';
@@ -55,6 +56,7 @@ export const MC_NAV: { group: string; items: NavItem[] }[] = [
     { path: '', label: 'Übersicht', icon: Gauge, page: OverviewPage },
     { path: 'konsole', label: 'Konsole', icon: SquareTerminal, page: ConsolePage },
     { path: 'spieler', label: 'Spieler', icon: Users, page: PlayersPage },
+    { path: 'bestenliste', label: 'Bestenliste', icon: Trophy, page: LeaderboardPage },
   ] },
   { group: 'Welt', items: [
     { path: 'welten', label: 'Welten', icon: Globe2, page: WorldsPage },

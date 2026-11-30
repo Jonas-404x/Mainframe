@@ -442,6 +442,12 @@ export interface MinecraftBadges {
   players: Record<string, { badge: string; name: string }>;
 }
 
+export interface MinecraftLeaderboardEntry {
+  name: string;
+  uuid: string;
+  stats: MinecraftPlayerStats;
+}
+
 export interface MinecraftFileEntry {
   name: string;
   /** link: wird angezeigt, aber nicht geöffnet. */
@@ -577,7 +583,7 @@ export interface DiscordInfo {
   error: string | null;
 }
 
-export type DiscordCardKey = 'willkommen' | 'regeln' | 'updates' | 'befehle' | 'adresse' | 'screenshots';
+export type DiscordCardKey = 'willkommen' | 'regeln' | 'updates' | 'befehle' | 'adresse' | 'screenshots' | 'bestenliste';
 
 export interface DiscordEvents {
   chat: boolean;

@@ -1449,3 +1449,63 @@ a.mc-nav-item:active {
 .mc-discard-text {
   margin-inline-end: auto;
 }
+
+/* Bestenliste */
+.mc-lb {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mc-lb-row {
+  display: grid;
+  grid-template-columns: 2rem auto minmax(6rem, 10rem) 1fr auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--tap);
+  padding: 4px var(--space-2);
+  border-radius: var(--radius-s);
+}
+.mc-lb-row[data-rank='1'] {
+  background: color-mix(in oklch, var(--accent) 10%, transparent);
+}
+.mc-lb-rank {
+  color: var(--text-secondary);
+  font-weight: 600;
+  text-align: center;
+}
+.mc-lb-row[data-rank] .mc-lb-rank {
+  color: var(--accent-text);
+}
+.mc-lb-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mc-lb-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--track);
+  overflow: hidden;
+}
+.mc-lb-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+.mc-lb-value {
+  font-weight: 600;
+  white-space: nowrap;
+}
+@media (max-width: 720px) {
+  .mc-lb-row {
+    grid-template-columns: 2rem auto 1fr auto;
+  }
+  .mc-lb-bar {
+    display: none;
+  }
+}

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Leaderboard
+
+- **New Bestenliste page** in the Minecraft tab: all players ranked by play time, mined blocks, mob kills, distance, jumps, deaths or PvP kills, with heads and a bar for each
+- **Discord card "Bestenliste"** for a channel named `bestenliste` (or `leaderboard`, `rangliste`, `top`): top 5 in play time, mined blocks and mob kills, updated by itself when someone leaves the server
+
 ### File manager
 
 - **New Dateien page** in the Minecraft tab: browse the server folder, open and edit text files (configs, `.properties`, `.json`, logs up to 1 MB) in place, download any file, upload files (up to 200 MB, asks before replacing), create folders, rename and delete
