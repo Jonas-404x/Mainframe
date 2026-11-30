@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import type { InstalledApp, StatusIncident, StatusItem, StatusReport, WsMessage } from '@mainframe/shared';
 import { api, post } from '../api/client.ts';
 import { useLiveIfAvailable } from '../api/live.tsx';
+import { TypedText } from './TypedText.tsx';
 import { Dialog } from './Dialog.tsx';
 import { DiagnoseDialog } from './DiagnoseDialog.tsx';
 import { stagger } from '../stagger.ts';
@@ -109,7 +110,7 @@ export function StatusPanel({ apps, refreshKey = 0 }: { apps: InstalledApp[] | n
           <h2 id="status-title" className="status-summary">
             {report?.aiSummary ? (
               <>
-                <AiMark /> <span>{report.aiSummary}</span>
+                <AiMark /> <TypedText text={report.aiSummary} />
               </>
             ) : report ? (
               report.summary

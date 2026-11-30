@@ -21,7 +21,7 @@ describe('MOTD zentrieren', () => {
   it('setzt Leerzeichen davor, damit die Zeile mittig steht, und erkennt das wieder', () => {
     const out = centerMotd(`§6Hallo${NL}§eHi`);
     const [a, b] = out.split(NL);
-    const pad = (l: string) => l.length - l.trimStart().length;
+    const pad = (l: string) => l.replace(/^§r/, '').length - l.replace(/^§r/, '').trimStart().length;
     // Hallo ist 24 Pixel breit: (270 - 24) / 2 / 4 = 30,75, also 31 Leerzeichen
     expect(pad(a!)).toBe(Math.round((MOTD_WIDTH - motdLineWidth('Hallo')) / 8));
     expect(pad(a!)).toBe(31);
@@ -31,6 +31,16 @@ describe('MOTD zentrieren', () => {
     expect(uncenterMotd(out)).toBe(`§6Hallo${NL}§eHi`);
     // Zweimal zentrieren ändert nichts.
     expect(centerMotd(out)).toBe(out);
+  });
+
+  it('erste Zeile beginnt mit §r, fett aus Zeile 1 macht die Leerzeichen in Zeile 2 breiter', () => {
+    const out = centerMotd(`§6§lAB${NL}§eAB`);
+    const [a, b] = out.split(NL);
+    expect(a!.startsWith('§r ')).toBe(true);
+    // Zeile 2: AB beginnt fett (14 px), Leerzeichen sind fett (5 px): (270 - 14) / 2 / 5 = 25,6
+    expect(b!.length - b!.trimStart().length).toBe(26);
+    expect(isCentered(out)).toBe(true);
+    expect(uncenterMotd(out)).toBe(`§6§lAB${NL}§eAB`);
   });
 
   it('eine zu breite Zeile bekommt keine Leerzeichen', () => {
@@ -58,7 +68,7 @@ describe('Aussehen: Ausrichtung', () => {
     await user.click(screen.getByRole('button', { name: 'Speichern' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
     const body = calls.find((c) => c.method === 'PUT')!.body as { motd: string };
-    expect(body.motd).toBe(' '.repeat(31) + '§6Hallo');
+    expect(body.motd).toBe('§r' + ' '.repeat(31) + '§6Hallo');
   });
 
   it('erkennt eine zentrierte Beschreibung und zeigt sie ohne Leerzeichen im Editor', async () => {

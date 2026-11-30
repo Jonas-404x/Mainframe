@@ -226,7 +226,7 @@ describe('KI-Hinweise in der Statusübersicht', () => {
     const evil = { ...aiReport, aiSummary: '<img src=x onerror=alert(1)>' };
     mockApi({ 'GET /api/status': () => ({ json: evil }) });
     const { container } = render(<MemoryRouter><StatusPanel apps={null} /></MemoryRouter>);
-    expect(await screen.findByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
+    expect((await screen.findAllByText('<img src=x onerror=alert(1)>')).length).toBeGreaterThan(0);
     expect(container.querySelector('img')).toBeNull();
   });
 

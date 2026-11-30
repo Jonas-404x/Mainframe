@@ -1,5 +1,5 @@
 import {
-  Archive, Blocks, CalendarClock, FolderOpen, Gauge, Globe2, MessageCircle, Radio, Palette, Pickaxe, Play, RotateCw,
+  Archive, Blocks, CalendarClock, FolderOpen, Gauge, Globe2, LoaderCircle, MessageCircle, Radio, Palette, Pickaxe, Play, RotateCw,
   Server, SlidersHorizontal, Square, SquareTerminal, Users, type LucideIcon,
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type ComponentType } from 'react';
@@ -7,6 +7,7 @@ import { Navigate, NavLink, useLocation } from 'react-router';
 import type { InstalledApp, MinecraftInfo, MinecraftStatus } from '@mainframe/shared';
 import { api, errorText, post } from '../api/client.ts';
 import { useApps } from '../api/useApps.ts';
+import { Dialog } from '../components/Dialog.tsx';
 import { SetupCard } from '../components/minecraft/SetupCard.tsx';
 import { StatusBadge } from './Apps.tsx';
 import { MinecraftContext, type MinecraftCtx } from './minecraft/context.ts';
@@ -21,6 +22,22 @@ import { DiscordPage } from './minecraft/DiscordPage.tsx';
 import { InternetPage } from './minecraft/InternetPage.tsx';
 import { PlayersPage } from './minecraft/PlayersPage.tsx';
 import '../components/minecraft/minecraft.css';
+
+/** Was gerade mit dem Server passiert, solange er nicht einfach läuft oder steht. */
+export type McPhase = 'starting' | 'booting' | 'stopping' | 'restarting';
+export const PHASE_LABEL: Record<McPhase, string> = {
+  starting: 'Startet …',
+  booting: 'Fährt hoch …',
+  stopping: 'Stoppt …',
+  restarting: 'Startet neu …',
+};
+export function mcPhase(app: InstalledApp): McPhase | null {
+  if (app.busy) return app.busy;
+  if (app.state === 'restarting') return 'restarting';
+  // Container läuft, aber Minecraft lädt noch die Welt (Healthcheck noch nicht grün).
+  if (app.state === 'running' && app.health === 'starting') return 'booting';
+  return null;
+}
 
 interface NavItem {
   path: string;
@@ -86,6 +103,7 @@ function Panel({ app, reload }: { app: InstalledApp; reload: () => Promise<void>
   const [status, setStatus] = useState<MinecraftStatus | null>(null);
   const [iconAt, setIconAt] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmStop, setConfirmStop] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [logEpoch, setLogEpoch] = useState(0);
 
@@ -132,6 +150,7 @@ function Panel({ app, reload }: { app: InstalledApp; reload: () => Promise<void>
     bumpEpoch: () => setLogEpoch((n) => n + 1),
   };
   const running = app.state === 'running' || app.state === 'restarting';
+  const phase = mcPhase(app);
   const players = status?.online != null && status.max != null ? `${status.online}/${status.max}` : null;
 
   return (
@@ -149,7 +168,14 @@ function Panel({ app, reload }: { app: InstalledApp; reload: () => Promise<void>
             <div className="mc-side-title">
               <strong>Minecraft-Server</strong>
               <span className="mc-side-meta">
-                <StatusBadge state={app.state} />
+                {phase ? (
+                  <span className="badge badge-warn">
+                    <LoaderCircle aria-hidden="true" size={14} className="spin" />
+                    {PHASE_LABEL[phase]}
+                  </span>
+                ) : (
+                  <StatusBadge state={app.state} />
+                )}
                 {players && <span className="secondary small mc-num">{players} online</span>}
               </span>
             </div>
@@ -187,8 +213,13 @@ function Panel({ app, reload }: { app: InstalledApp; reload: () => Promise<void>
           <header className="mc-head">
             <h1>{item.label}</h1>
             <div className="toolbar" role="toolbar" aria-label="Server steuern">
-              {running ? (
-                <button type="button" className="button" disabled={busy} onClick={() => void act('stop')}>
+              {phase ? (
+                <span className="mc-phase" role="status">
+                  <LoaderCircle aria-hidden="true" size={16} className="spin" />
+                  {PHASE_LABEL[phase]}
+                </span>
+              ) : running ? (
+                <button type="button" className="button button-destructive" disabled={busy} onClick={() => setConfirmStop(true)}>
                   <Square aria-hidden="true" size={16} />
                   Stoppen
                 </button>
@@ -198,12 +229,39 @@ function Panel({ app, reload }: { app: InstalledApp; reload: () => Promise<void>
                   Starten
                 </button>
               )}
-              <button type="button" className="button" disabled={busy || app.state === 'installing'} onClick={() => void act('restart')}>
-                <RotateCw aria-hidden="true" size={16} />
-                Neu starten
-              </button>
+              {!phase && (
+                <button type="button" className="button" disabled={busy || app.state === 'installing'} onClick={() => void act('restart')}>
+                  <RotateCw aria-hidden="true" size={16} />
+                  Neu starten
+                </button>
+              )}
             </div>
           </header>
+          {confirmStop && (
+            <Dialog title="Server stoppen?" onClose={() => setConfirmStop(false)}>
+              <div className="stack">
+                <p className="secondary">
+                  {status?.online ? `${status.online === 1 ? 'Ein Spieler fliegt' : `${status.online} Spieler fliegen`} raus. ` : ''}
+                  Die Welt wird vorher gespeichert. Starten kannst du ihn jederzeit wieder.
+                </p>
+                <div className="dialog-actions">
+                  <button type="button" className="button" onClick={() => setConfirmStop(false)}>
+                    Abbrechen
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-destructive"
+                    onClick={() => {
+                      setConfirmStop(false);
+                      void act('stop');
+                    }}
+                  >
+                    Stoppen
+                  </button>
+                </div>
+              </div>
+            </Dialog>
+          )}
           {status?.restartNeeded && (
             <div className="mc-restart-hint" role="status">
               <span>Deine Änderungen wirken nach einem Neustart.</span>

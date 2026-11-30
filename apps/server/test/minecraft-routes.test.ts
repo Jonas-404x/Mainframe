@@ -486,6 +486,18 @@ describe('Minecraft Spieler', () => {
     expect((await app.inject({ method: 'GET', url: '/api/minecraft/players/..%2F..%2Fx/stats', headers: { cookie } })).statusCode).toBe(400);
   });
 
+  it('liest Statistik und Spielerdatei auch im Ordner players/ (Minecraft 26)', async () => {
+    const { app, cookie, state } = await setup();
+    state.running = false;
+    write(`world/players/stats/${STEVE}.json`, JSON.stringify({ stats: { 'minecraft:custom': { 'minecraft:deaths': 5 } } }));
+    write(`world/players/data/${STEVE}.dat`, 'x');
+    write('usercache.json', JSON.stringify([{ name: 'Steve', uuid: STEVE }]));
+    const ok = await app.inject({ method: 'GET', url: `/api/minecraft/players/${STEVE}/stats`, headers: { cookie } });
+    expect(ok.json()).toMatchObject({ deaths: 5 });
+    const list = (await app.inject({ method: 'GET', url: '/api/minecraft/players', headers: { cookie } })).json();
+    expect(list.players.find((p: { uuid: string }) => p.uuid === STEVE).lastSeen).not.toBeNull();
+  });
+
   it('führt feste Aktionen aus, Streiche nur bei Online-Spielern', async () => {
     const { app, cookie, compose } = await setup();
     compose.execFn = online;

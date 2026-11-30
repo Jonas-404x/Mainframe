@@ -159,8 +159,9 @@ export async function listPlayers(dataDir: string, level: string, online: NamedU
     e.online = true;
     e.name = p.name;
   }
+  const data = await playerDir(dataDir, level, 'data');
   await Promise.all([...byUuid.values()].map(async (p) => {
-    p.lastSeen = await mtime(path.join(dataDir, level, 'playerdata', `${p.uuid}.dat`));
+    p.lastSeen = await mtime(path.join(dataDir, level, ...data, `${p.uuid}.dat`));
   }));
   return [...byUuid.values()].sort((a, b) => Number(b.online) - Number(a.online) || (b.lastSeen ?? '').localeCompare(a.lastSeen ?? '') || a.name.localeCompare(b.name));
 }
@@ -176,9 +177,23 @@ export function safeLevelName(level: string | undefined): string {
 
 const MAX_STAT_FILES = 500;
 
+/**
+ * Wo die Spielerdaten liegen: ab Minecraft 26 unter players/stats und players/data,
+ * vorher direkt stats und playerdata in der Welt.
+ */
+const PLAYER_DIRS = { stats: [['players', 'stats'], ['stats']], data: [['players', 'data'], ['playerdata']] } as const;
+
+/** Der Unterordner (als Teile), den diese Welt wirklich benutzt; sonst der neue. */
+export async function playerDir(dataDir: string, level: string, kind: keyof typeof PLAYER_DIRS): Promise<string[]> {
+  for (const parts of PLAYER_DIRS[kind]) {
+    if ((await fs.lstat(path.join(dataDir, level, ...parts)).catch(() => null))?.isDirectory()) return [...parts];
+  }
+  return [...PLAYER_DIRS[kind][0]];
+}
+
 /** Statistik aller Spieler, die schon mal da waren (für Bestenlisten). Höchstens 500 Dateien. */
 export async function readAllStats(dataDir: string, level: string): Promise<{ name: string; uuid: string; stats: MinecraftPlayerStats }[]> {
-  const dir = path.join(dataDir, level, 'stats');
+  const dir = path.join(dataDir, level, ...(await playerDir(dataDir, level, 'stats')));
   const files = (await fs.readdir(dir).catch(() => [] as string[]))
     .filter((f) => f.endsWith('.json') && isUuid(f.slice(0, -5)))
     .slice(0, MAX_STAT_FILES);
@@ -195,7 +210,7 @@ export async function readAllStats(dataDir: string, level: string): Promise<{ na
 
 export async function readStats(dataDir: string, level: string, uuid: string): Promise<MinecraftPlayerStats | null> {
   if (!isUuid(uuid)) throw new MainframeError('invalid_input', 'Ungültige Spieler-ID.', 400);
-  const buf = await readRegular(path.join(dataDir, level, 'stats', `${uuid.toLowerCase()}.json`), MAX_JSON);
+  const buf = await readRegular(path.join(dataDir, level, ...(await playerDir(dataDir, level, 'stats')), `${uuid.toLowerCase()}.json`), MAX_JSON);
   return buf ? summarizeStats(buf.toString('utf8')) : null;
 }
 

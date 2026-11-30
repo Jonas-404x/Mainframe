@@ -68,6 +68,8 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
   let error: string | null = null;
   let unfollow: (() => void) | null = null;
   let followedStart: string | null = null;
+  // Letzter Container-Lauf, dessen Log wir gelesen haben: ein neuer Lauf wird ab seinem Start gelesen.
+  let seenStart: string | null = null;
   const online = new Set<string>();
   let lastOnline: number | null = null;
   // Nach einem Fehler höchstens alle 5 Minuten neu versuchen (falscher Token soll Discord nicht fluten).
@@ -266,6 +268,8 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
     const app = await minecraft();
     if (app?.state !== 'running') {
       unfollowLogs();
+      // Der nächste Lauf ist sicher neu: von seinem Start an lesen.
+      seenStart ??= 'stopped';
       return;
     }
     // Neuer Container-Lauf (Neustart): der alte Log-Strom ist zu Ende, neu abonnieren.
@@ -279,9 +283,15 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
       // Nur das eigene Abo zurücksetzen; der nächste Takt abonniert neu (tail 0, also ohne Wiederholung).
       if (unfollow === sub) { unfollow = null; followedStart = null; }
     };
-    sub = await deps.engine.followLogs(MINECRAFT_ID, onLine, { tail: 0, onEnd }).catch(() => null);
+    // Neuer Lauf (Neustart, /start): ab Containerstart lesen, sonst ginge „Server ist gestartet“ verloren.
+    // Beim ersten Mal nach dem Start von Mainframe nur Neues (tail 0), sonst käme alter Chat nochmal.
+    const since = seenStart !== null && seenStart !== startedAt && startedAt !== 'unknown' ? Math.floor(Date.parse(startedAt) / 1000) : 0;
+    sub = await deps.engine.followLogs(MINECRAFT_ID, onLine, since > 0 ? { since, onEnd } : { tail: 0, onEnd }).catch(() => null);
     unfollow = sub;
-    if (sub) followedStart = startedAt;
+    if (sub) {
+      followedStart = startedAt;
+      seenStart = startedAt;
+    }
   }
 
   async function shutdown() {

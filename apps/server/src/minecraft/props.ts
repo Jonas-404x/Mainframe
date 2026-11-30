@@ -17,7 +17,8 @@ export function escapeValue(value: string): string {
     if (character === '\n') return '\\n';
     if ('\\=:#!'.includes(character)) return `\\${character}`;
     return `\\u${character.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`;
-  });
+    // Ein Leerzeichen am Anfang würde beim Lesen verschluckt.
+  }).replace(/^ /, '\\ ');
 }
 
 interface LogicalEntry {

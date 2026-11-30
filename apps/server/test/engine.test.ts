@@ -119,6 +119,19 @@ describe('AppEngine', () => {
     expect(seen).toEqual(['vor 0', 'vor 2', 'vor 3']);
   });
 
+  it('meldet, während Mainframe eine App startet oder stoppt (busy)', async () => {
+    const { engine } = await make();
+    await engine.install('demo', { greeting: 'hi' });
+    let during: unknown;
+    let changes = 0;
+    engine.onBusyChange?.(() => changes++);
+    engine.hooks.set('demo', { beforeStart: async () => { during = (await engine.list())[0]?.busy; } });
+    await engine.restart('demo');
+    expect(during).toBe('restarting');
+    expect((await engine.list())[0]?.busy).toBeUndefined();
+    expect(changes).toBe(2);
+  });
+
   it('räumt bei belegtem Port auf und erklärt es (Review Focus 2)', async () => {
     const { engine, compose, docker } = await make();
     compose.failUp = 'Error response from daemon: Bind for 0.0.0.0:3000 failed: port is already allocated';

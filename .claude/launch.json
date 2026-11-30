@@ -4,8 +4,23 @@
     {
       "name": "mainframe",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["--env-file=dev.env", "apps/server/src/index.ts"],
+      "runtimeArgs": [
+        "--env-file=dev.env",
+        "apps/server/src/index.ts"
+      ],
       "port": 8787
+    },
+    {
+      "name": "mainframe-mc",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "--env-file=dev.env",
+        "apps/server/src/index.ts"
+      ],
+      "env": {
+        "MAINFRAME_PORT": "8797"
+      },
+      "port": 8797
     }
   ]
 }

@@ -45,9 +45,10 @@ function fakeBridge(opts: { failStart?: boolean } = {}) {
 
 function fakeEngine(state: { running: boolean }) {
   const execs: string[] = [];
+  const started = { at: '2026-11-29T10:00:00Z' };
   let lineCb: ((l: string) => void) | null = null;
   let endCb: (() => void) | null = null;
-  const follows: { tail?: number }[] = [];
+  const follows: { tail?: number; since?: number }[] = [];
   const engine = {
     list: async () => [{ id: 'minecraft', name: 'Minecraft', state: state.running ? 'running' : 'stopped', error: null, webUiUrl: null, installedAt: '' }],
     exec: async (_id: string, _svc: string, args: string[]) => {
@@ -56,15 +57,15 @@ function fakeEngine(state: { running: boolean }) {
     },
     values: async () => ({ version: '26.3', serverType: 'FABRIC' }),
     appDataDir: () => path.join(dir, 'mc'),
-    inspect: async () => ({ containers: [{ startedAt: '2026-11-29T10:00:00Z' }], logs: [] }),
-    followLogs: async (_id: string, cb: (l: string) => void, o?: { tail?: number; onEnd?: () => void }) => {
+    inspect: async () => ({ containers: [{ startedAt: started.at }], logs: [] }),
+    followLogs: async (_id: string, cb: (l: string) => void, o?: { tail?: number; since?: number; onEnd?: () => void }) => {
       lineCb = cb;
       endCb = o?.onEnd ?? null;
-      follows.push({ tail: o?.tail });
+      follows.push(o?.since ? { since: o.since } : { tail: o?.tail });
       return () => { lineCb = null; };
     },
   } as unknown as AppEngine;
-  return { engine, execs, follows, line: (l: string) => lineCb?.(l), end: () => endCb?.() };
+  return { engine, execs, follows, started, line: (l: string) => lineCb?.(l), end: () => endCb?.() };
 }
 
 let dir: string;
@@ -212,6 +213,18 @@ describe('Discord-Dienst: robust', () => {
     e.end();
     await svc.tick();
     expect(e.follows).toHaveLength(2);
+  });
+
+  it('liest nach einem Neustart das Log ab Containerstart, damit „gestartet“ nicht fehlt', async () => {
+    const e = fakeEngine({ running: true });
+    const svc = createDiscordService({ engine: e.engine, config: ready(), createBridge: fakeBridge().create });
+    await svc.restart();
+    await svc.tick();
+    expect(e.follows).toEqual([{ tail: 0 }]);
+    e.end();
+    e.started.at = '2026-11-29T11:00:00Z';
+    await svc.tick();
+    expect(e.follows[1]).toEqual({ since: Date.parse('2026-11-29T11:00:00Z') / 1000 });
   });
 
   it('nach dem Ausschalten schickt eine späte Discord-Nachricht nichts mehr', async () => {
