@@ -448,6 +448,15 @@ export interface MinecraftLeaderboardEntry {
   stats: MinecraftPlayerStats;
 }
 
+/** Ein Erfolg aus dem Spiel. kind wie im Spiel: task und goal grün, challenge lila. */
+export interface MinecraftAdvancement {
+  at: number;
+  player: string;
+  uuid: string;
+  title: string;
+  kind: 'task' | 'goal' | 'challenge';
+}
+
 /** Wartungsmodus: nur Admins und Whitelist kommen rein. */
 export interface MinecraftMaintenance {
   on: boolean;

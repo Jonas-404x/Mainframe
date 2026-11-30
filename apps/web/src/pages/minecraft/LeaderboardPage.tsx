@@ -5,6 +5,7 @@ import { api, errorText } from '../../api/client.ts';
 import { useUrlState } from '../../api/useUrlState.ts';
 import { Select } from '../../components/Select.tsx';
 import { count, uptime } from '../../format.ts';
+import { AdvancementsCard } from './AdvancementsCard.tsx';
 import { useMinecraft } from './context.ts';
 import { PlayerHead } from './PlayersPage.tsx';
 
@@ -84,6 +85,7 @@ export function LeaderboardPage() {
         </aside>
       )}
       {players.length > 1 && <Compare players={players} me={me} />}
+      <div className="mc-lb-feed"><AdvancementsCard epoch={logEpoch} /></div>
     </div>
   );
 }

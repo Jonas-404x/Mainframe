@@ -18,13 +18,14 @@ import { Transform, type Readable } from 'node:stream';
 import { actionCommands, commandFailed, createSkinCache, isPlayerName, isUuid, listPlayers, OFFLINE_ACTIONS, readAllStats, parseListUuids, PLAYER_ACTIONS, playerDir, readStats, safeLevelName } from './players.ts';
 import { isIp, liveVitals, readBannedIps, readChat } from './player-info.ts';
 import { playerVitals, readNbt } from './nbt.ts';
-import type { MinecraftMaintenance, MinecraftLeaderboard, MinecraftCrash, MinecraftHistory, MinecraftLeaderboardEntry, MinecraftBackup, MinecraftBackups, MinecraftBadges, MinecraftBannedIp, MinecraftChatLine, MinecraftPlayerAction, MinecraftPlayers, MinecraftPlayerVitals } from '@mainframe/shared';
+import type { MinecraftAdvancement, MinecraftMaintenance, MinecraftLeaderboard, MinecraftCrash, MinecraftHistory, MinecraftLeaderboardEntry, MinecraftBackup, MinecraftBackups, MinecraftBadges, MinecraftBannedIp, MinecraftChatLine, MinecraftPlayerAction, MinecraftPlayers, MinecraftPlayerVitals } from '@mainframe/shared';
 import { USER_AGENT } from './logic.ts';
 import { assignBadge, parseTeamList, readBadges, saveBadgeList, teamCommands } from './badges.ts';
 import { backupDir, backupName, backupSlug, collectFiles, listBackups, parseBackupName, removeBackup, rotateBackups, worldFolders, writeBackupZip, type BackupPlace } from './backups.ts';
 import { listDir, makeDir, MAX_FILE_UPLOAD, openForDownload, readText, removeEntry, renameEntry, splitPath, uploadFile, writeText } from './file-browser.ts';
 import { dayKey, isDue, markRun, readSchedules, saveSchedules, WINDOW_MIN } from './schedules.ts';
 import { baselineDay, readStatsDays, recordStatsDay } from './stats-days.ts';
+import { germanTitles, readAdvancements } from './advancements.ts';
 import { DEFAULT_MAINTENANCE_TEXT, kickCommand, kickTargets, MAINTENANCE_KEYS, maintenanceMotd, readMaintenance, saveMaintenance, validateMaintenanceText } from './maintenance.ts';
 import { explainCrashReport, explainStartLog, listCrashReports, readCapped } from './crash.ts';
 import { loadHistory, HISTORY_KEEP_MS, type History } from './history.ts';
@@ -458,6 +459,14 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
         app.events?.add('info', 'Minecraft: Wartung beendet');
       }
       return maintenanceView();
+    });
+
+    app.get('/api/minecraft/advancements', async (): Promise<MinecraftAdvancement[]> => {
+      await installedApp();
+      const level = await levelName();
+      const names = new Map((await listPlayers(dataDir(), level, null)).map((p) => [p.uuid, p.name]));
+      const titles = await germanTitles(badgeDir(), (await values()).version ?? '', deps.fetchImpl ?? fetch);
+      return readAdvancements(path.join(dataDir(), level), names, titles, 40);
     });
 
     app.get('/api/minecraft/leaderboard', async (): Promise<MinecraftLeaderboard> => {

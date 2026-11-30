@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Achievements feed
+
+- **Neueste Erfolge on the Bestenliste page**: who got which advancement and when, newest first, with challenges and goals marked. Read from the world's advancement files (Minecraft 26 no longer writes them to the log), with the German names from Mojang's language file, cached next to the server folder
+
 ### Maintenance mode
 
 - **Wartungsmodus on the Minecraft overview**: only admins (OPs) and players on the whitelist can join. Everyone else is kicked right away with your note, and the server list shows "⚒ Wartung" with the note (after the next restart; the card offers one)
