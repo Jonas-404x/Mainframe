@@ -2542,6 +2542,8 @@ a.activity-row:hover {
   }
   .chip {
     flex: none;
+  }
+}
 
 /* Lino, das Maskottchen: ohne Rahmen auf dem normalen Hintergrund */
 .shell-main {
