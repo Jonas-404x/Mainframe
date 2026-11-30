@@ -17,6 +17,8 @@ export interface CommandCall {
   name: string;
   /** Nur Text-Optionen; schon auf Länge gekürzt. */
   options: Record<string, string | undefined>;
+  /** Discord-Name dessen, der den Befehl geschickt hat (nur fürs Protokoll). */
+  user?: string;
 }
 
 export const COLOR_ERROR = 0xf06a6a;
@@ -48,6 +50,7 @@ export const COMMAND_DEFS = [
     options: [{ type: STRING, name: 'was', description: 'Wonach sortiert wird', required: false, choices: TOP_CATEGORIES.map((c) => ({ name: c.label, value: c.value })) }],
   },
   { name: 'adresse', description: 'So kommst du auf den Server' },
+  { name: 'start', description: 'Startet den Minecraft-Server, wenn er aus ist' },
   { name: 'version', description: 'Welche Minecraft-Version der Server hat' },
   { name: 'hilfe', description: 'Alle Befehle auf einen Blick' },
 ];
@@ -60,6 +63,7 @@ const HELP: [string, string][] = [
   ['/stats Name', 'Spielzeit, Tode, Kills, Strecke und mehr'],
   ['/top', 'Bestenliste: Spielzeit, Tode, Kills, Blöcke, Strecke, Sprünge'],
   ['/adresse', 'Adresse und Version zum Beitreten'],
+  ['/start', 'Startet den Server, wenn er aus ist'],
   ['/version', 'Minecraft-Version des Servers'],
   ['/hilfe', 'Diese Liste'],
 ];
@@ -79,6 +83,26 @@ export function formatDuration(seconds: number): string {
 }
 
 export const errorEmbed = (text: string): Embed => ({ color: COLOR_ERROR, description: `⚠️ ${cut(text, 400)}` });
+
+export type StartResult = 'disabled' | 'missing' | 'running' | 'busy' | 'started' | 'failed';
+
+/** Antwort auf /start. */
+export function startEmbed(r: StartResult): Embed {
+  switch (r) {
+    case 'disabled':
+      return { color: COLOR_OFFLINE, description: '🔒 Starten über Discord hat der Besitzer in Mainframe ausgeschaltet.' };
+    case 'missing':
+      return errorEmbed('Auf diesem Mainframe ist kein Minecraft-Server eingerichtet.');
+    case 'running':
+      return { color: COLOR_ONLINE, description: '🟢 Der Server läuft schon. Viel Spaß!' };
+    case 'busy':
+      return { color: COLOR_OFFLINE, description: '⏳ Der Server startet gerade schon. Gleich geht es los.' };
+    case 'started':
+      return { color: COLOR_ONLINE, title: '🚀 Server startet', description: 'Das dauert etwa eine Minute. Sobald er läuft, steht es im Status-Kanal.' };
+    default:
+      return errorEmbed('Der Server ließ sich gerade nicht starten. Versuch es gleich nochmal.');
+  }
+}
 
 export function helpEmbed(): Embed {
   return {

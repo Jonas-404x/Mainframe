@@ -163,7 +163,7 @@ export function createDiscordBridge(
         } else {
           const options: Record<string, string | undefined> = {};
           for (const o of i.options.data) if (typeof o.value === 'string') options[o.name] = shorten(line(o.value), 100);
-          embed = (await hooks.onCommand?.({ name: i.commandName, options })) ?? errorEmbed('Diesen Befehl kenne ich nicht.');
+          embed = (await hooks.onCommand?.({ name: i.commandName, options, user: i.user?.username ? shorten(line(i.user.username), 40) : undefined })) ?? errorEmbed('Diesen Befehl kenne ich nicht.');
         }
       } catch {
         embed = errorEmbed('Das ging gerade nicht. Versuch es gleich nochmal.');

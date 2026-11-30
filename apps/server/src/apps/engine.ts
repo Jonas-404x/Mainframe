@@ -15,6 +15,8 @@ export interface AppHook {
   /** Prüft und ergänzt Werte vor dem Rendern (Installieren: previous = null, Ändern: alte Werte). */
   prepare?: (values: Record<string, string>, ctx: { previous: Record<string, string> | null }) => Promise<Record<string, string>>;
   beforeUp?: (ctx: { appDataDir: string; values: Record<string, string> }) => Promise<void>;
+  /** Kurz bevor Container starten (Start, Neustart, Ändern, Installieren), z. B. um einen Port freizugeben. */
+  beforeStart?: () => Promise<void>;
 }
 
 export interface AppEngine {
@@ -174,6 +176,7 @@ export function createAppEngine(deps: {
       await store.save(s);
     }
     try {
+      if (!stoppedByUser) await hooks.get(id)?.beforeStart?.();
       await fn(appDir(id));
     } catch (err) {
       throw new MainframeError('action_failed', explainComposeError(err instanceof Error ? err.message : String(err)), 500);
@@ -203,7 +206,10 @@ export function createAppEngine(deps: {
     const dir = appDir(id);
     const file = path.join(dir, 'docker-compose.yml');
     const oldYml = await fs.readFile(file, 'utf8');
-    const upNow = () => compose.up(dir, old.stoppedByUser ? { noStart: true } : undefined);
+    const upNow = async () => {
+      if (!old.stoppedByUser) await hook?.beforeStart?.();
+      await compose.up(dir, old.stoppedByUser ? { noStart: true } : undefined);
+    };
     await fs.writeFile(file, renderCompose(entry.composeTemplate, values, { appId: id, appDataDir: path.join(dir, 'data'), dev: config.dev }));
     await store.save({ ...old, values, lastError: null });
     try {
@@ -248,6 +254,7 @@ export function createAppEngine(deps: {
         const state: AppStateFile = { id, values, installedAt: new Date().toISOString(), lastError: null };
         await store.save(state);
         try {
+          await hooks.get(id)?.beforeStart?.();
           await compose.up(dir);
         } catch (err) {
           const message = explainComposeError(err instanceof Error ? err.message : String(err));

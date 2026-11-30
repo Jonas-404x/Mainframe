@@ -4,6 +4,7 @@ import type { AppEngine } from '../apps/engine.ts';
 import type { Db } from '../db.ts';
 import { createDiscordService, type DiscordServiceDeps } from './service.ts';
 import { createDiscordConfig } from './settings.ts';
+import { MINECRAFT_ID } from '../minecraft/logic.ts';
 
 const TICK_MS = 30_000;
 
@@ -16,6 +17,7 @@ export function registerDiscord(engine: AppEngine, db: Db, opts: { createBridge?
       config,
       createBridge: opts.createBridge,
       log: (line) => app.events?.add('info', line),
+      onUserStart: () => app.insights?.userAction(MINECRAFT_ID, 'start'),
     });
     const tickMs = opts.tickMs ?? TICK_MS;
     let timer: ReturnType<typeof setInterval> | undefined;

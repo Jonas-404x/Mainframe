@@ -306,7 +306,7 @@ describe('Discord bridge', () => {
   describe('slash commands', () => {
     const interaction = (over: Record<string, unknown> = {}) => ({
       guildId: config.guildId, inGuild: () => true, isAutocomplete: () => false, isChatInputCommand: () => true,
-      commandName: 'stats', options: { data: [{ name: 'spieler', value: 'Steve\nX' }], getFocused: () => 'St' },
+      commandName: 'stats', user: { username: 'jonas' }, options: { data: [{ name: 'spieler', value: 'Steve\nX' }], getFocused: () => 'St' },
       deferReply: vi.fn(async () => {}), editReply: vi.fn(async (_body: any) => {}), respond: vi.fn(async (_list: any) => {}),
       ...over,
     });
@@ -319,12 +319,12 @@ describe('Discord bridge', () => {
       bridge = createDiscordBridge(config, { onChatFromDiscord: onChat, onCommand, log });
       await bridge.start();
       expect(mock.commandsSet).toHaveBeenCalledTimes(1);
-      expect(mock.commandsSet.mock.calls[0][0].map((c: any) => c.name)).toEqual(['status', 'online', 'spielzeit', 'stats', 'top', 'adresse', 'version', 'hilfe']);
+      expect(mock.commandsSet.mock.calls[0][0].map((c: any) => c.name)).toEqual(['status', 'online', 'spielzeit', 'stats', 'top', 'adresse', 'start', 'version', 'hilfe']);
       expect(bridge.notes()).toEqual([]);
       const i = interaction();
       await run(i);
       expect(i.deferReply).toHaveBeenCalled();
-      expect(onCommand).toHaveBeenCalledWith({ name: 'stats', options: { spieler: 'Steve X' } });
+      expect(onCommand).toHaveBeenCalledWith({ name: 'stats', options: { spieler: 'Steve X' }, user: 'jonas' });
       expect(i.editReply).toHaveBeenCalledWith({ embeds: [{ title: 'Antwort' }], allowedMentions: { parse: [] } });
     });
     it('answers /status itself and every failure with an error embed', async () => {

@@ -7,7 +7,7 @@ import { isPlayerName, listPlayers, parseListUuids, parsePlayerFile, readAllStat
 import { createDiscordBridge, type DiscordBridge, type DiscordConfig } from './bridge.ts';
 import {
   addressEmbed, errorEmbed, helpEmbed, infoCards, isTopCategory, onlineEmbed, playtimeEmbed, resolveCardChannels, statsEmbed, topEmbed, versionEmbed,
-  type Channel, type CommandCall, type Embed, type ServerFacts,
+  startEmbed, type Channel, type CommandCall, type Embed, type ServerFacts, type StartResult,
 } from './commands.ts';
 import { discordTellraw, motdToAnsi, parseMcLine, type McEvent } from './mclog.ts';
 import type { CardKey, DiscordConfigStore, DiscordEvents } from './settings.ts';
@@ -34,6 +34,8 @@ export interface DiscordServiceDeps {
   config: DiscordConfigStore;
   createBridge?: typeof createDiscordBridge;
   log?: (line: string) => void;
+  /** Ein Start über /start ist gewollt, kein Absturz (Verlauf, Server-Monitor). */
+  onUserStart?: () => void;
 }
 
 /** Ganze Sätze für die Ereignis-Zeilen in Discord. */
@@ -207,6 +209,27 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
     const view = { name: p.name, uuid: p.uuid, online: p.online, lastSeen: p.lastSeen, stats };
     return kind === 'stats' ? statsEmbed(view) : playtimeEmbed(view);
   }
+  // Nur ein Start gleichzeitig; Discord-Text steckt nie in einem Befehl.
+  let starting = false;
+  async function startServer(user: string | undefined): Promise<StartResult> {
+    if (!deps.config.get().allowStart) return 'disabled';
+    const app = await minecraft();
+    if (!app) return 'missing';
+    if (app.state === 'running') return 'running';
+    if (starting || app.state === 'restarting' || app.state === 'installing') return 'busy';
+    starting = true;
+    try {
+      deps.onUserStart?.();
+      await deps.engine.start(MINECRAFT_ID);
+      log(`Discord: Minecraft-Server gestartet${user ? ` von ${user}` : ''} (/start)`);
+      return 'started';
+    } catch {
+      return 'failed';
+    } finally {
+      starting = false;
+    }
+  }
+
   async function answer(c: CommandCall): Promise<Embed> {
     switch (c.name) {
       case 'online': {
@@ -223,6 +246,8 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
       }
       case 'adresse':
         return addressEmbed(await facts());
+      case 'start':
+        return startEmbed(await startServer(c.user));
       case 'version':
         return versionEmbed(await facts());
       case 'hilfe':
