@@ -10,6 +10,18 @@
 - **Safe by design**: login required; `..`, absolute paths, backslashes and links on the way are refused; data on the disk outside the share folder is read-only; nothing is written while the disk is not mounted; new files get the disk owner, so Samba can still write them
 - The phone tab bar now fits six items
 
+### Mainframe channels in Discord
+
+- **Systemstatus**: a card about the home server itself: uptime, temperature, every service with a traffic light (and why it is down), free space per disk
+- **Live-Werte**: CPU, RAM, network, temperature and Minecraft players, updated every minute. Values are rounded so the card is only edited when something visibly changes
+- **Meldungen**: warnings and errors from Mainframe as messages, as soon as something is wrong
+- **Protokoll**: everything Mainframe does, collected every 30 seconds into one message
+- Found by channel name like the other cards (for example `systemstatus`, `live-werte`, `meldungen`, `protokoll`), or picked on the Discord page. Cards that did not change are no longer re-sent
+
+### Desktop app feels like an app
+
+- Dragging or double-clicking no longer highlights text in the Windows app; inputs, consoles and code stay selectable, and copy buttons work as before
+
 ### Discord achievements again
 
 - **Achievements reach Discord again**: Minecraft 26 no longer writes them to the log, so Mainframe now checks the world's advancement files once a minute and posts new ones ("Steve hat die Herausforderung [Alle Effekte] geschafft") with the German name. Older achievements are not posted again after a Mainframe restart

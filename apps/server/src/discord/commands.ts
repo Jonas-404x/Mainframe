@@ -1,3 +1,5 @@
+import type { ServiceStatus, SystemStats } from '@mainframe/shared';
+import { feedIntroCard, liveCard, systemStatusCard } from './mainframe-cards.ts';
 /** Slash-Befehle und Info-Karten: was es gibt und wie die Antworten aussehen. Kein Discord-Code, nur Daten. */
 import type { MinecraftPlayerStats } from '@mainframe/shared';
 import { COLOR_OFFLINE, COLOR_ONLINE, headUrl } from './embeds.ts';
@@ -149,6 +151,8 @@ export interface ServerFacts {
   version?: string;
   serverType?: string;
   address?: string;
+  /** Heimserver selbst, für Systemstatus und Live-Werte. */
+  system?: { stats: SystemStats | null; services: ServiceStatus[]; mc: { players: number | null; tps: number | null } | null; now?: number };
   /** Statistik aller Spieler, für die Bestenliste. */
   top?: { name: string; stats: MinecraftPlayerStats }[];
 }
@@ -281,6 +285,10 @@ export const DEFAULT_RULES = [
 /** Wofür ein Kanal da ist, in einer Zeile (für die Willkommen-Karte). */
 const PURPOSE: Record<InfoKey, string> = {
   regeln: 'Die Regeln, bitte kurz lesen',
+  systemstatus: 'Läuft der Heimserver, welche Dienste gehen?',
+  livewerte: 'Auslastung des Heimservers, jede Minute neu',
+  meldungen: 'Warnungen, wenn etwas nicht stimmt',
+  protokoll: 'Was Mainframe gerade tut',
   updates: 'Neuigkeiten zum Server',
   adresse: 'Adresse und wie du beitrittst',
   status: 'Läuft der Server gerade, wer ist online?',
@@ -300,6 +308,10 @@ const KEYWORDS: Record<CardKey, string[]> = {
   adresse: ['serveradresse', 'adresse', 'address', 'serverip', 'ip'],
   screenshots: ['screenshots', 'screenshot', 'bilder', 'fotos', 'clips', 'media', 'medien'],
   bestenliste: ['bestenliste', 'leaderboard', 'rangliste', 'ranking', 'highscore', 'highscores', 'top'],
+  systemstatus: ['systemstatus', 'system', 'mainframe', 'heimserver'],
+  livewerte: ['livewerte', 'live', 'auslastung', 'monitor', 'werte'],
+  meldungen: ['meldungen', 'meldung', 'warnungen', 'alerts', 'alarm', 'alarme'],
+  protokoll: ['protokoll', 'log', 'logs', 'logbuch'],
 };
 // Ganze Wörter vergleichen („new-seeds“ ist nicht „news“), dazu der ganze Name ohne Zeichen („server-adresse“ = „serveradresse“).
 // NFKC macht aus Zierschrift normale Buchstaben: „𝗪𝗜𝗟𝗟𝗞𝗢𝗠𝗠𝗘𝗡“ wird „WILLKOMMEN“.
@@ -439,5 +451,10 @@ export function infoCards(s: CardInput, facts: ServerFacts, channels: Channel[] 
   add('updates', updatesCard());
   add('screenshots', screenshotsCard());
   add('bestenliste', leaderboardCard(facts.top ?? []));
+  const sys = facts.system;
+  add('systemstatus', systemStatusCard(sys?.stats ?? null, sys?.services ?? [], sys?.now));
+  add('livewerte', liveCard(sys?.stats ?? null, sys?.mc ?? null, sys?.now));
+  add('meldungen', feedIntroCard('meldungen'));
+  add('protokoll', feedIntroCard('protokoll'));
   return cards.map((c) => ({ ...c, embed: { ...c.embed, footer: { text: infoFooter(c.key) } } }));
 }

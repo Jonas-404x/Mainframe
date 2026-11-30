@@ -18,6 +18,8 @@ export function registerDiscord(engine: AppEngine, db: Db, opts: { createBridge?
       createBridge: opts.createBridge,
       log: (line) => app.events?.add('info', line),
       onUserStart: () => app.insights?.userAction(MINECRAFT_ID, 'start'),
+      events: app.events,
+      system: app.mainframeSystem,
     });
     const tickMs = opts.tickMs ?? TICK_MS;
     let timer: ReturnType<typeof setInterval> | undefined;
