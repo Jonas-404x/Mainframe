@@ -448,6 +448,12 @@ export interface MinecraftLeaderboardEntry {
   stats: MinecraftPlayerStats;
 }
 
+export interface MinecraftLeaderboard {
+  players: MinecraftLeaderboardEntry[];
+  /** Stand von vor etwa einer Woche (für die Aufsteiger); null, solange es noch keinen gibt. */
+  baseline: { day: string; stats: Record<string, MinecraftPlayerStats> } | null;
+}
+
 export interface MinecraftFileEntry {
   name: string;
   /** link: wird angezeigt, aber nicht geöffnet. */
