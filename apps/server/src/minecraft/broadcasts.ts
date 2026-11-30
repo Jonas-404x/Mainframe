@@ -6,7 +6,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { MinecraftBroadcast } from '@mainframe/shared';
+import { broadcastParts, type MinecraftBroadcast } from '@mainframe/shared';
 import { MainframeError } from '../errors.ts';
 
 const FILE = 'mainframe-broadcasts.json';
@@ -80,7 +80,26 @@ export function nextBroadcast(list: MinecraftBroadcast[], last: Map<string, numb
   return best;
 }
 
-/** tellraw-Inhalt: goldener Pfeil, weißer Text. JSON.stringify macht aus jedem Zeichen sicheren Text. */
+/**
+ * tellraw-Inhalt im Aussehen von broadcastParts. JSON.stringify macht aus jedem Zeichen sicheren Text.
+ * Klicks stehen doppelt drin: click_event (ab 1.21.5) und clickEvent (ältere Versionen); das jeweils
+ * andere übergeht der Server.
+ */
 export function broadcastCommand(text: string): string {
-  return `tellraw @a ${JSON.stringify([{ text: '» ', color: 'gold' }, { text, color: 'white' }])}`;
+  const parts = broadcastParts(text).map((p) => ({
+    text: p.text,
+    color: p.color,
+    ...(p.bold ? { bold: true } : {}),
+    ...(p.url
+      ? {
+          underlined: true,
+          click_event: { action: 'open_url', url: p.url },
+          clickEvent: { action: 'open_url', value: p.url },
+          hover_event: { action: 'show_text', value: 'Klicken zum Öffnen' },
+          hoverEvent: { action: 'show_text', contents: 'Klicken zum Öffnen' },
+        }
+      : {}),
+  }));
+  // Leeres Element vorne: sonst erben alle Teile Farbe und Fettdruck des ersten.
+  return `tellraw @a ${JSON.stringify(['', ...parts])}`;
 }

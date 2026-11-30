@@ -3,6 +3,7 @@ import type { MinecraftLeaderboardEntry, MinecraftPlayerStats } from '@mainframe
 import { api, errorText } from '../../api/client.ts';
 import { count, uptime } from '../../format.ts';
 import { useMinecraft } from './context.ts';
+import { useUrlState } from '../../api/useUrlState.ts';
 import { PlayerHead } from './PlayersPage.tsx';
 
 type Key = keyof MinecraftPlayerStats;
@@ -20,7 +21,7 @@ export function LeaderboardPage() {
   const { logEpoch } = useMinecraft();
   const [list, setList] = useState<MinecraftLeaderboardEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [cat, setCat] = useState<Key>('playTimeSeconds');
+  const [cat, setCat] = useUrlState<Key>('kategorie', 'playTimeSeconds', (v) => CATS.some((c) => c.key === v));
 
   useEffect(() => {
     api<MinecraftLeaderboardEntry[]>('/api/minecraft/leaderboard').then(setList, (e) => setError(errorText(e)));

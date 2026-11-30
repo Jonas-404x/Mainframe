@@ -5,17 +5,19 @@ import type { DiscordBridge, DiscordConfig, DiscordStatus } from '../src/discord
 const mock = vi.hoisted(() => ({
   instances: [] as any[], channels: new Map<string, any>(), loginFailure: false,
   ready: true, options: undefined as any, commandsSet: undefined as any,
+  /** Alle Kanäle (guild.channels.fetch() ohne ID); undefined wie bisher. */
+  list: undefined as Map<string, any> | undefined,
 }));
 vi.mock('discord.js', async () => {
   const { EventEmitter } = await import('node:events');
   return {
     ChannelType: { GuildText: 0 },
     GatewayIntentBits: { Guilds: 1, GuildMessages: 512, MessageContent: 32768 },
-    Events: { ClientReady: 'clientReady', MessageCreate: 'messageCreate', InteractionCreate: 'interactionCreate', Error: 'error' },
+    Events: { ClientReady: 'clientReady', MessageCreate: 'messageCreate', InteractionCreate: 'interactionCreate', Error: 'error', ChannelCreate: 'channelCreate', ChannelUpdate: 'channelUpdate', ChannelDelete: 'channelDelete' },
     Client: class extends EventEmitter {
       user = { id: 'bot-placeholder' };
       guilds = { fetch: vi.fn(async () => ({ channels: {
-        fetch: vi.fn(async (key: string) => mock.channels.get(key)),
+        fetch: vi.fn(async (key?: string) => (key === undefined ? mock.list : mock.channels.get(key))),
       }, commands: { set: mock.commandsSet } })) };
       login = vi.fn(async () => {
         if (mock.loginFailure) throw new Error('private diagnostic');
@@ -50,7 +52,7 @@ const incoming = (overrides = {}) => ({
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2030-01-01T00:00:00Z'));
-  mock.instances = []; mock.channels.clear(); mock.loginFailure = false; mock.ready = true;
+  mock.instances = []; mock.channels.clear(); mock.loginFailure = false; mock.ready = true; mock.list = undefined;
   mock.commandsSet = vi.fn(async () => {});
   message = {
     id: 'message-placeholder', author: { id: 'bot-placeholder' }, pinned: true, webhookId: null,
@@ -391,6 +393,17 @@ describe('Discord bridge', () => {
           return m;
         }) };
       mock.channels.set('info-placeholder', infoChannel);
+    });
+    it('reloads the channel list when a channel is created', async () => {
+      const text = (id: string, name: string) => ({ id, name, type: 0, rawPosition: 1, permissionsFor: () => ({ has: () => true }) });
+      mock.list = new Map([['a', text('a', 'regeln')]]);
+      await bridge.start();
+      expect(bridge.channels()?.map((c) => c.name)).toEqual(['regeln']);
+      mock.list.set('b', text('b', '🏆𝗕𝗘𝗦𝗧𝗘𝗡𝗟𝗜𝗦𝗧𝗘'));
+      mock.instances.at(-1).emit('channelCreate', { guildId: 'other-guild' });
+      mock.instances.at(-1).emit('channelCreate', { guildId: config.guildId });
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(bridge.channels()?.map((c) => c.name)).toEqual(['regeln', '🏆𝗕𝗘𝗦𝗧𝗘𝗡𝗟𝗜𝗦𝗧𝗘']);
     });
     it('posts and pins a card once, edits it only when it changes', async () => {
       await bridge.start();

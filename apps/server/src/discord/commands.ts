@@ -62,10 +62,10 @@ export const COMMAND_DEFS = [
 const HELP: [string, string][] = [
   ['/status', 'Läuft der Server, wie viele sind drauf?'],
   ['/online', 'Wer gerade spielt'],
-  ['/spielzeit Name', 'Wie lange jemand schon gespielt hat'],
-  ['/stats Name', 'Spielzeit, Tode, Kills, Strecke und mehr'],
+  ['/spielzeit <Name>', 'Wie lange jemand schon gespielt hat'],
+  ['/stats <Name>', 'Spielzeit, Tode, Kills, Strecke und mehr'],
   ['/top', 'Bestenliste: Spielzeit, Tode, Kills, Blöcke, Strecke, Sprünge'],
-  ['/bescheid Name', 'Ich schreib dir, wenn jemand online kommt'],
+  ['/bescheid <Name>', 'Ich schreib dir, wenn jemand online kommt'],
   ['/adresse', 'Adresse und Version zum Beitreten'],
   ['/start', 'Startet den Server, wenn er aus ist'],
   ['/version', 'Minecraft-Version des Servers'],
@@ -98,11 +98,11 @@ export function watchEmbed(r: { kind: 'added' | 'removed' | 'full'; player: stri
     case 'removed':
       return { color: COLOR_OFFLINE, description: `🔕 Bei **${md(r.player)}** sag ich dir nicht mehr Bescheid.` };
     case 'full':
-      return errorEmbed('Mehr geht nicht. Schalte erst jemanden mit /bescheid Name aus.');
+      return errorEmbed('Mehr geht nicht. Schalte erst jemanden mit /bescheid <Name> aus.');
     default:
       return r.players.length
-        ? { color: COLOR_ONLINE, title: '🔔 Du bekommst Bescheid bei', description: r.players.map((p) => `• ${md(p)}`).join(NL), footer: { text: 'Mit /bescheid Name schaltest du jemanden an oder aus.' } }
-        : { color: COLOR_OFFLINE, description: 'Noch bei niemandem. Mit `/bescheid Name` schreib ich dir, wenn die Person online kommt.' };
+        ? { color: COLOR_ONLINE, title: '🔔 Du bekommst Bescheid bei', description: r.players.map((p) => `• ${md(p)}`).join(NL), footer: { text: 'Mit /bescheid <Name> schaltest du jemanden an oder aus.' } }
+        : { color: COLOR_OFFLINE, description: 'Noch bei niemandem. Mit `/bescheid <Name>` schreib ich dir, wenn die Person online kommt.' };
   }
 }
 

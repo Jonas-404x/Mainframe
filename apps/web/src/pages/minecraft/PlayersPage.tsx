@@ -12,6 +12,7 @@ import { count, dateTime, uptime } from '../../format.ts';
 import { Switch } from '../settings/Row.tsx';
 import { BadgeChip, BadgeManager, badgeOf, BadgePicker, type BadgeResult } from './Badges.tsx';
 import { useMinecraft } from './context.ts';
+import { useUrlState } from '../../api/useUrlState.ts';
 
 /** Kopf aus dem Skin (Gesicht + Hut-Ebene). Ohne Skin bleibt der Anfangsbuchstabe sichtbar. */
 export function PlayerHead({ name, uuid, size = 32 }: { name: string; uuid: string; size?: number }) {
@@ -101,8 +102,11 @@ export function PlayersPage() {
   const [data, setData] = useState<MinecraftPlayers | null>(null);
   const [ips, setIps] = useState<MinecraftBannedIp[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('all');
+  // Spieler und Tab stehen in der Adresse: Zurück schließt den Spieler bzw. geht zum Tab davor.
+  const [selectedRaw, setSelectedRaw] = useUrlState<string>('spieler', '', (v) => /^[0-9a-f-]{32,36}$/i.test(v));
+  const selected = selectedRaw || null;
+  const setSelected = (v: string | null) => setSelectedRaw(v ?? '');
+  const [tab, setTab] = useUrlState<Tab>('tab', 'all', (v) => TABS.some((t) => t.key === v));
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('online');
   const [badges, setBadges] = useState<MinecraftBadges | null>(null);

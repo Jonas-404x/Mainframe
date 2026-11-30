@@ -73,8 +73,23 @@ describe('tellraw', () => {
   it('packt den Text als JSON ein, Anführungszeichen und Befehle bleiben Text', () => {
     const cmd = broadcastCommand('Er sagt "hi" /op @a');
     expect(cmd.startsWith('tellraw @a [')).toBe(true);
-    const json = JSON.parse(cmd.slice('tellraw @a '.length)) as { text: string }[];
-    expect(json[1]!.text).toBe('Er sagt "hi" /op @a');
+    const json = JSON.parse(cmd.slice('tellraw @a '.length)) as ({ text: string } | string)[];
+    expect(json.map((p) => (typeof p === 'string' ? p : p.text)).join('')).toBe('▍ Er sagt "hi" /op @a');
     expect(cmd).not.toMatch(/\n/);
+  });
+});
+
+describe('Aussehen im Chat', () => {
+  it('Titel fett, Links klickbar, Discord in Blau', () => {
+    const cmd = broadcastCommand('Join the Discord: https://discord.gg/abc');
+    const json = JSON.parse(cmd.slice('tellraw @a '.length)) as Record<string, unknown>[];
+    expect(json[2]).toMatchObject({ text: 'Join the Discord: ', bold: true });
+    expect(json[3]).toMatchObject({ text: 'discord.gg/abc', underlined: true, click_event: { action: 'open_url', url: 'https://discord.gg/abc' }, clickEvent: { value: 'https://discord.gg/abc' } });
+  });
+  it('nackte Domain wird https-Link, Satzzeichen bleibt draußen', () => {
+    const json = JSON.parse(broadcastCommand('Download now! nivo-client.de.').slice('tellraw @a '.length)) as Record<string, unknown>[];
+    expect(json[2]).toMatchObject({ text: 'Download now! ', bold: true });
+    expect(json[3]).toMatchObject({ text: 'nivo-client.de', click_event: { url: 'https://nivo-client.de' } });
+    expect(json[4]).toMatchObject({ text: '.' });
   });
 });

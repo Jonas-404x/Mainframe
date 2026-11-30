@@ -35,13 +35,29 @@ const cut = (text: string, limit: number) => {
 const oneLine = (text: string) => text.replace(/[\r\n]+/g, ' ');
 const discordTime = (ms: number) => `<t:${Math.floor(ms / 1000)}:R>`;
 
+/**
+ * „Läuft seit 25 Minuten“, „seit einer Stunde“, „seit 2 Tagen“. Grob gerundet, damit die Statusnachricht
+ * höchstens alle 5 Minuten (später stündlich) neu bearbeitet wird.
+ */
+export function uptimeText(ms: number): string {
+  const min = Math.max(0, Math.floor(ms / 60_000));
+  if (min < 5) return 'kurzem';
+  if (min < 60) return `${Math.floor(min / 5) * 5} Minuten`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return h === 1 ? 'einer Stunde' : `${h} Stunden`;
+  const d = Math.floor(h / 24);
+  return d === 1 ? 'einem Tag' : `${d} Tagen`;
+}
+
 export function statusEmbed(s: StatusView, botAvatar?: string, now = Date.now()) {
   const name = cut(oneLine(s.serverName?.trim() || 'Minecraft-Server'), 200);
   const fields: { name: string; value: string; inline: boolean }[] = [];
   if (s.online) {
     fields.push({ name: '👥 Spieler', value: `${s.players} / ${s.max}`, inline: true });
     if (s.version) fields.push({ name: '🏷️ Version', value: cut(oneLine(s.serverType ? `${s.version} · ${s.serverType}` : s.version), 100), inline: true });
-    if (s.startedAt) fields.push({ name: '⏱️ Läuft seit', value: discordTime(s.startedAt), inline: true });
+    if (s.startedAt) {
+      fields.push({ name: '⏱️ Läuft seit', value: uptimeText(now - s.startedAt), inline: true });
+    }
     fields.push({ name: '🎮 Gerade online', value: cut(s.names.length ? s.names.map(oneLine).join(', ') : 'Niemand', 1000), inline: false });
   } else if (s.lastOnline) {
     fields.push({ name: '🕒 Zuletzt online', value: discordTime(s.lastOnline), inline: false });
