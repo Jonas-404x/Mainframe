@@ -160,7 +160,42 @@ export type WsMessage =
   | { type: 'prefs'; data: Prefs }
   | { type: 'event'; data: MainframeEvent }
   /** Neue KI-Texte, Vorfälle oder Hinweise: die ganze Statusübersicht noch mal. */
-  | { type: 'status'; data: StatusReport };
+  | { type: 'status'; data: StatusReport }
+  /** Etwas Neues in der Aktivität: die Seite holt sich die erste Seite neu. */
+  | { type: 'activity' };
+
+/** Bereiche der Aktivität (Filter-Chips). */
+export const ACTIVITY_CATEGORIES = ['apps', 'minecraft', 'backups', 'devices', 'internet', 'services', 'logins'] as const;
+export type ActivityCategory = (typeof ACTIVITY_CATEGORIES)[number];
+
+/** Was genau passiert ist; bestimmt Symbol und Farbe. */
+export type ActivityKind =
+  | 'app-started' | 'app-stopped' | 'app-crashed' | 'app-restarted'
+  | 'mc-join' | 'mc-leave'
+  | 'backup'
+  | 'device-new'
+  | 'net-down' | 'net-up'
+  | 'svc-down' | 'svc-up'
+  | 'login-ok' | 'login-failed';
+
+/** Ein Eintrag der Aktivität. */
+export interface ActivityEntry {
+  /** Eindeutig über alle Quellen, z. B. „svc:link:abc:1700000000000“. */
+  id: string;
+  at: number;
+  category: ActivityCategory;
+  kind: ActivityKind;
+  /** Kurzer deutscher Satz. */
+  text: string;
+  /** Seite, auf der es dazu mehr gibt. */
+  link: string | null;
+}
+
+export interface ActivityPage {
+  entries: ActivityEntry[];
+  /** Weiterblättern ab hier; null = Ende. */
+  next: string | null;
+}
 
 export interface ApiError {
   code: string;
