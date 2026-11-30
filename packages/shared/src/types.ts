@@ -442,6 +442,14 @@ export interface MinecraftBadges {
   players: Record<string, { badge: string; name: string }>;
 }
 
+export interface MinecraftFileEntry {
+  name: string;
+  /** link: wird angezeigt, aber nicht geöffnet. */
+  type: 'dir' | 'file' | 'link';
+  size: number | null;
+  modified: string;
+}
+
 export interface MinecraftBackup {
   /** Dateiname im Backup-Ordner. */
   name: string;

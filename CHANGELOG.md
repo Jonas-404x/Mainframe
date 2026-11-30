@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### File manager
+
+- **New Dateien page** in the Minecraft tab: browse the server folder, open and edit text files (configs, `.properties`, `.json`, logs up to 1 MB) in place, download any file, upload files (up to 200 MB, asks before replacing), create folders, rename and delete
+- Safe by design: paths never leave the server folder, links are shown but never opened, saving notices when the server changed the file in the meantime, and worlds, `server.properties` and `eula.txt` cannot be deleted. Folders are only deleted when empty
+
 ### Backups and schedules
 
 - **Backups on the USB disk**: "Jetzt sichern" on the new Backups page saves the current world as a .zip into the network drive folder `Minecraft-Backups`, so it can also be opened on the PC. The server keeps running; Mainframe pauses saving for the moment of the copy (`save-off` / `save-on`)

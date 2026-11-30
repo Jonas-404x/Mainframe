@@ -1347,3 +1347,105 @@ a.mc-nav-item:active {
   min-width: 10rem;
   white-space: nowrap;
 }
+
+/* Dateibrowser */
+.mc-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.mc-crumb-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.mc-crumb {
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+.mc-crumb:hover {
+  background: var(--surface-hover);
+}
+.mc-crumb[aria-current='page'] {
+  color: var(--text);
+  font-weight: 600;
+}
+.mc-files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mc-file-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--tap);
+}
+.mc-file-row + .mc-file-row {
+  border-top: 1px solid var(--separator);
+}
+.mc-file-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.mc-file-main:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.mc-file-main:disabled {
+  cursor: default;
+  color: var(--text-secondary);
+}
+.mc-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mc-file-main svg {
+  flex: none;
+}
+.mc-file-dir {
+  color: var(--accent-text);
+}
+.mc-file-meta {
+  flex: none;
+  white-space: nowrap;
+}
+.mc-file-actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+.mc-file-editor {
+  min-height: 55dvh;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  tab-size: 2;
+  white-space: pre;
+  resize: vertical;
+}
+@media (max-width: 1100px) {
+  .mc-file-date {
+    display: none;
+  }
+}
+.mc-discard-text {
+  margin-inline-end: auto;
+}

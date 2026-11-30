@@ -22,6 +22,7 @@ import type { MinecraftBackup, MinecraftBackups, MinecraftBadges, MinecraftBanne
 import { USER_AGENT } from './logic.ts';
 import { assignBadge, parseTeamList, readBadges, saveBadgeList, teamCommands } from './badges.ts';
 import { backupDir, backupName, backupSlug, collectFiles, listBackups, parseBackupName, removeBackup, rotateBackups, worldFolders, writeBackupZip, type BackupPlace } from './backups.ts';
+import { listDir, makeDir, MAX_FILE_UPLOAD, openForDownload, readText, removeEntry, renameEntry, splitPath, uploadFile, writeText } from './file-browser.ts';
 import { isDue, markRun, readSchedules, saveSchedules, WINDOW_MIN } from './schedules.ts';
 
 export interface MinecraftDeps {
@@ -733,6 +734,56 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
       const s = await saveSchedules(badgeDir(), req.body);
       app.events?.add('info', 'Minecraft: Zeitpläne geändert');
       return { schedules: { backup: s.backup, restart: s.restart }, lastRun: s.lastRun };
+    });
+    // Dateibrowser im Serverordner.
+    const PROTECTED = ['server.properties', 'eula.txt'];
+    const fileBase = async () => { await installedApp(); const b = dataDir(); await assertRealDir(b); return b; };
+    const filePath = (q: unknown) => splitPath(q);
+    app.get<{ Querystring: { path?: string } }>('/api/minecraft/files', async (req) => {
+      const parts = filePath(req.query.path);
+      return { path: parts.join('/'), entries: await listDir(await fileBase(), parts) };
+    });
+    app.get<{ Querystring: { path?: string } }>('/api/minecraft/files/content', async (req) => readText(await fileBase(), filePath(req.query.path)));
+    app.put<{ Querystring: { path?: string }; Body: { text?: unknown; modified?: unknown } | undefined }>('/api/minecraft/files/content', async (req) => {
+      const parts = filePath(req.query.path);
+      const modified = await writeText(await fileBase(), parts, req.body?.text, req.body?.modified);
+      if (parts.length === 1 && parts[0] === 'server.properties') markEdited();
+      app.events?.add('info', `Minecraft: Datei ${parts.join('/')} gespeichert`);
+      return { modified };
+    });
+    app.get<{ Querystring: { path?: string } }>('/api/minecraft/files/download', async (req, reply) => {
+      const parts = filePath(req.query.path);
+      const { handle, size } = await openForDownload(await fileBase(), parts);
+      const name = parts.at(-1)!;
+      return reply
+        .header('content-length', size)
+        .header('content-disposition', `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`)
+        .type('application/octet-stream')
+        .send(handle.createReadStream());
+    });
+    app.register(async (scope) => {
+      scope.addContentTypeParser('application/octet-stream', (_req, payload, done) => done(null, payload));
+      scope.put<{ Querystring: { path?: string; name?: string; overwrite?: string } }>('/api/minecraft/files/upload', { bodyLimit: MAX_FILE_UPLOAD }, async (req) => {
+        const parts = filePath(req.query.path);
+        const name = await uploadFile(await fileBase(), parts, req.query.name, req.body as Readable, Number(req.headers['content-length']), req.query.overwrite === '1');
+        app.events?.add('info', `Minecraft: Datei ${[...parts, name].join('/')} hochgeladen`);
+        return { name };
+      });
+    });
+    app.post<{ Body: { path?: unknown; name?: unknown } | undefined }>('/api/minecraft/files/mkdir', async (req) => {
+      return { name: await makeDir(await fileBase(), filePath(req.body?.path), req.body?.name) };
+    });
+    app.post<{ Body: { path?: unknown; name?: unknown } | undefined }>('/api/minecraft/files/rename', async (req) => {
+      const parts = filePath(req.body?.path);
+      const name = await renameEntry(await fileBase(), parts, req.body?.name, PROTECTED);
+      app.events?.add('info', `Minecraft: ${parts.join('/')} umbenannt in ${name}`);
+      return { name };
+    });
+    app.delete<{ Querystring: { path?: string } }>('/api/minecraft/files', async (req) => {
+      const parts = filePath(req.query.path);
+      await removeEntry(await fileBase(), parts, PROTECTED);
+      app.events?.add('info', `Minecraft: ${parts.join('/')} gelöscht`);
+      return { ok: true };
     });
   };
 }
