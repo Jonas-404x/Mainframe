@@ -6,7 +6,7 @@
 
 - **New "Dateien" item in the sidebar**: a file browser for the disk folder the network share uses (`MAINFRAME_FILES_ROOT`, default the share folder). Lists folders and files with size and date; download, upload (several files, with progress, also from a phone or by dragging files onto the card), new folder and rename
 - **Trash**: deleting moves items into a hidden trash folder inside the share. Restore puts them back (as "Name (wiederhergestellt)" if the name is taken); deleting for good always asks first
-- **Speicherplatz**: used and free space of the disk, broken down by top-level folder. The breakdown is counted in the background and cached for 10 minutes
+- **Speicherplatz**: used and free space of the disk, broken down by top-level folder. The breakdown is counted in the background and cached for 6 hours (used and free stay live)
 - **Safe by design**: login required; `..`, absolute paths, backslashes and links on the way are refused; data on the disk outside the share folder is read-only; nothing is written while the disk is not mounted; new files get the disk owner, so Samba can still write them
 - The phone tab bar now fits six items
 

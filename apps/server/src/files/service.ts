@@ -19,7 +19,8 @@ import { folderSize } from './usage.ts';
 /** Höchstens 20 GB pro Datei (Handy-Videos). Gestreamt, also kein Problem für den Speicher. */
 export const MAX_UPLOAD = 20 * 1024 ** 3;
 export const TRASH_DIR = '.mainframe-trash';
-const USAGE_TTL_MS = 10 * 60_000;
+/** Belegt/frei kommt live; nur die Aufteilung nach Ordnern wird so lange behalten (schont die Platte). */
+const USAGE_TTL_MS = 6 * 60 * 60_000;
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\x00-\x1f\x7f]/;
@@ -112,6 +113,8 @@ export function createFilesService(o: { root: string; mount: string; shareRoot: 
 
   async function readMeta(id: unknown): Promise<{ id: string; meta: TrashItem }> {
     if (typeof id !== 'string' || !ID.test(id)) throw new MainframeError('invalid_id', 'Diesen Eintrag gibt es nicht.', 400);
+    // Ein durch einen Link ersetzter Papierkorb darf rm nie aus dem Stammordner führen.
+    await assertRealDir(trashDir);
     const file = path.join(trashDir, `${id}.json`);
     const st = await fs.lstat(file).catch(() => null);
     if (!st?.isFile()) throw notFound();
@@ -219,6 +222,7 @@ export function createFilesService(o: { root: string; mount: string; shareRoot: 
       const meta: TrashItem = { id, name: parts.at(-1)!, from: parts.join('/'), deletedAt: new Date(now()).toISOString(), type: kind(st), size: st.isFile() ? st.size : null };
       const metaFile = path.join(trashDir, `${id}.json`);
       await fs.writeFile(metaFile, JSON.stringify(meta), { flag: 'wx' });
+      await chownLike(root, metaFile);
       try {
         await fs.rename(item, path.join(trashDir, id));
       } catch (err) {
@@ -229,6 +233,7 @@ export function createFilesService(o: { root: string; mount: string; shareRoot: 
 
     async trashList() {
       await ready();
+      await assertRealDir(trashDir);
       const names = await fs.readdir(trashDir).catch(() => [] as string[]);
       const out: TrashItem[] = [];
       for (const n of names) {

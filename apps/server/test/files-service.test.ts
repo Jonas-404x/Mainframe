@@ -241,6 +241,23 @@ describe('Dateien: Papierkorb', () => {
     expect(await fs.readFile(path.join(outside, 'secret.txt'), 'utf8')).toBe('geheim');
   });
 
+  it('folgt keinem Papierkorb, der durch einen Link ersetzt wurde', async () => {
+    const s = shareService();
+    await s.trash('notiz.txt');
+    const [item] = await s.trashList();
+    const trashDir = path.join(share, '.mainframe-trash');
+    await fs.rm(trashDir, { recursive: true });
+    await fs.writeFile(path.join(outside, `${item!.id}.json`), JSON.stringify(item));
+    await fs.writeFile(path.join(outside, item!.id), 'drin');
+    fsSync.symlinkSync(outside, trashDir, 'junction');
+    await expect(s.trashList()).rejects.toMatchObject({ status: 400 });
+    await expect(s.restore(item!.id)).rejects.toMatchObject({ status: 400 });
+    await expect(s.purge(item!.id)).rejects.toMatchObject({ status: 400 });
+    await expect(s.emptyTrash()).rejects.toMatchObject({ status: 400 });
+    expect(await fs.readFile(path.join(outside, 'secret.txt'), 'utf8')).toBe('geheim');
+    expect(await fs.readFile(path.join(outside, item!.id), 'utf8')).toBe('drin');
+  });
+
   it('lehnt unbekannte oder kaputte IDs ab', async () => {
     const s = shareService();
     for (const id of ['../x', 'nope', '', '00000000-0000-4000-8000-000000000000']) {

@@ -13,8 +13,8 @@ the PC as drive `M:` is what you see here, also on a phone.
 - Delete: the item moves into the trash (a hidden `.mainframe-trash` folder inside the share).
   In **Papierkorb** you can restore it or delete it for good. Deleting for good always asks first.
 - **Speicherplatz** shows used and free space of the disk and how much each top-level folder of the
-  disk takes. Counting a big disk takes a few minutes the first time; the result is kept for
-  10 minutes.
+  disk takes. Counting a big disk takes a few minutes the first time; the split is kept for
+  6 hours (used and free are always live).
 
 ## Safety
 

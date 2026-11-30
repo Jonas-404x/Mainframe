@@ -61,7 +61,7 @@ Server (`apps/server/src/files/`):
   `Name (wiederhergestellt)`. Purge checks with `lstat` and removes with `fs.rm` (which unlinks links,
   never follows them).
 - Usage: `statfs` gives used/free at once. A background walk (lstat only, no links, one file system)
-  sums each top-level folder of the disk; cached for 10 minutes, `computing: true` until ready.
+  sums each top-level folder of the disk; cached for 6 hours, `computing: true` until ready.
 - Upload limit for this route: 20 GB per file, and never more than the free space.
 - Routes: `GET /api/files`, `GET /api/files/download`, `PUT /api/files/upload`,
   `POST /api/files/mkdir`, `POST /api/files/rename`, `DELETE /api/files` (→ trash),
