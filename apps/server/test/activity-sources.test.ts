@@ -4,7 +4,7 @@ import { createInsightsStore } from '../src/insights/store.ts';
 import { createServiceStore } from '../src/services/store.ts';
 import { createNetStore } from '../src/internet/store.ts';
 import { createDeviceStore } from '../src/network/store.ts';
-import { appSource, deviceSource, internetSource, loginSource, serviceSource } from '../src/activity/sources.ts';
+import { appSource, cachedNames, deviceSource, internetSource, loginSource, serviceSource } from '../src/activity/sources.ts';
 
 const ALL = Number.MAX_SAFE_INTEGER;
 const MIN = 60_000;
@@ -98,5 +98,22 @@ describe('Aktivität: Quellen', () => {
     expect(list[1]!.text).toBe('Anmeldung fehlgeschlagen: admin');
     expect(list[2]!.text).toMatch(/^Angemeldet: jonas \(.+\)$/);
     expect(list[2]!.link).toBe('/settings/account');
+  });
+
+  it('wartet bei langsamen Namen nicht und nimmt den letzten Stand', async () => {
+    let calls = 0;
+    let slow = false;
+    const names = cachedNames(async () => {
+      calls++;
+      if (slow) await new Promise((r) => setTimeout(r, 200));
+      return new Map([['a', `Name ${calls}`]]);
+    }, 20);
+    expect((await names()).get('a')).toBe('Name 1');
+    slow = true;
+    const t = Date.now();
+    expect((await names()).get('a')).toBe('Name 1');
+    expect(Date.now() - t).toBeLessThan(150);
+    await new Promise((r) => setTimeout(r, 250));
+    expect((await names()).get('a')).toBe('Name 2');
   });
 });

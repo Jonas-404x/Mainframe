@@ -20,6 +20,28 @@ function sqlWindow<R>(db: Db, from: string, cols: string, extraWhere = '') {
   ];
 }
 
+/**
+ * Namen (Apps, Dienste) für die Sätze. Docker antwortet manchmal langsam: dann nicht warten, sondern den
+ * letzten Stand nehmen und im Hintergrund auffrischen. Nur beim allerersten Mal wird gewartet.
+ */
+export function cachedNames(load: () => Promise<Map<string, string>>, waitMs = 1500): () => Promise<Map<string, string>> {
+  let last: Map<string, string> | null = null;
+  let running: Promise<Map<string, string>> | null = null;
+  const refresh = () =>
+    (running ??= load()
+      .then((m) => (last = m))
+      .catch(() => last ?? new Map<string, string>())
+      .finally(() => {
+        running = null;
+      }));
+  return async () => {
+    const fresh = refresh();
+    if (!last) return fresh;
+    const stale = last;
+    return Promise.race([fresh, new Promise<Map<string, string>>((r) => setTimeout(() => r(stale), waitMs).unref?.())]);
+  };
+}
+
 const APP_TEXT: Record<AppEventKind, [ActivityKind, (name: string, detail: string | null) => string]> = {
   started: ['app-started', (n) => `${n} gestartet`],
   stopped: ['app-stopped', (n) => `${n} gestoppt`],

@@ -49,7 +49,7 @@ import { createRealPowerSystem, type PowerSystem } from './power/wol.ts';
 import { createShareService, type ShareService } from './share/service.ts';
 import { createActivityFeed, type ActivityFeed } from './activity/feed.ts';
 import { registerActivityRoutes } from './activity/routes.ts';
-import { appSource, deviceSource, internetSource, loginSource, serviceSource } from './activity/sources.ts';
+import { appSource, cachedNames, deviceSource, internetSource, loginSource, serviceSource } from './activity/sources.ts';
 import { createNetStore } from './internet/store.ts';
 import { createRealShareSystem } from './share/system.ts';
 
@@ -208,9 +208,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     addAppEvent(e);
     activity.notify();
   };
-  const appNames = async () => new Map((deps.engine ? await deps.engine.list() : []).map((a) => [a.id, a.name] as const));
+  const appNames = cachedNames(async () => new Map((deps.engine ? await deps.engine.list() : []).map((a) => [a.id, a.name] as const)));
   activity.register(appSource(deps.db, appNames));
-  activity.register(serviceSource(deps.db, async () => new Map((await services.list()).map((s) => [s.id, s.name] as const))));
+  activity.register(serviceSource(deps.db, cachedNames(async () => new Map((await services.list()).map((s) => [s.id, s.name] as const)))));
   activity.register(internetSource(createNetStore(deps.db)));
   activity.register(deviceSource(deps.db));
   activity.register(loginSource(deps.db));

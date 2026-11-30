@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Activity timeline
+
+- **New sidebar item "Aktivität"**: one timeline of everything that happened on the server, newest first and grouped by day (Heute, Gestern, then the date). Each entry has an icon, a short sentence, the time and a link to the right page
+- Shows apps started, stopped, crashed or restarted by themselves, Minecraft players joining and leaving, backups, new devices on the network, internet outages and their end, services going down and up, and logins (also failed ones)
+- **Filter chips** per category, more entries load while you scroll, and new entries appear live
+- Reads the stores Mainframe already keeps (app history, service checks, internet probes, devices, login log, backup files), so older events show up right away. Only Minecraft joins are new: they are kept for 30 days. Nothing of it reaches the server monitor
+
 ### Discord achievements again
 
 - **Achievements reach Discord again**: Minecraft 26 no longer writes them to the log, so Mainframe now checks the world's advancement files once a minute and posts new ones ("Steve hat die Herausforderung [Alle Effekte] geschafft") with the German name. Older achievements are not posted again after a Mainframe restart

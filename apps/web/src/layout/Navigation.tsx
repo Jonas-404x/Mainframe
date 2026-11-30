@@ -1,9 +1,10 @@
-import { Activity, Boxes, LayoutDashboard, Pickaxe, Settings, type LucideIcon } from 'lucide-react';
+import { Activity, Boxes, History, LayoutDashboard, Pickaxe, Settings, type LucideIcon } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
 import { usePrefs } from '../api/prefs.tsx';
 
 const items: { to: string; label: string; icon: LucideIcon; also?: string }[] = [
   { to: '/', label: 'Übersicht', icon: LayoutDashboard, also: '/details' },
+  { to: '/aktivitaet', label: 'Aktivität', icon: History },
   { to: '/dienste', label: 'Dienste', icon: Activity },
   { to: '/apps', label: 'Apps', icon: Boxes },
   { to: '/minecraft', label: 'Minecraft', icon: Pickaxe },
@@ -29,7 +30,7 @@ export function Navigation() {
               <span className="nav-icon">
                 <Icon aria-hidden="true" size={22} strokeWidth={2} />
               </span>
-              <span>{label}</span>
+              <span className="nav-label">{label}</span>
             </Link>
           </li>
         ))}
