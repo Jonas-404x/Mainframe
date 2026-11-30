@@ -19,6 +19,8 @@ export interface CommandCall {
   options: Record<string, string | undefined>;
   /** Discord-Name dessen, der den Befehl geschickt hat (nur fürs Protokoll). */
   user?: string;
+  /** Discord-ID dessen, der den Befehl geschickt hat (für /bescheid). */
+  userId?: string;
 }
 
 export const COLOR_ERROR = 0xf06a6a;
@@ -49,6 +51,7 @@ export const COMMAND_DEFS = [
     name: 'top', description: 'Bestenliste',
     options: [{ type: STRING, name: 'was', description: 'Wonach sortiert wird', required: false, choices: TOP_CATEGORIES.map((c) => ({ name: c.label, value: c.value })) }],
   },
+  { name: 'bescheid', description: 'Schreibt dir, wenn jemand online kommt (nochmal: aus)', options: [playerOption(false)] },
   { name: 'adresse', description: 'So kommst du auf den Server' },
   { name: 'start', description: 'Startet den Minecraft-Server, wenn er aus ist' },
   { name: 'version', description: 'Welche Minecraft-Version der Server hat' },
@@ -62,6 +65,7 @@ const HELP: [string, string][] = [
   ['/spielzeit Name', 'Wie lange jemand schon gespielt hat'],
   ['/stats Name', 'Spielzeit, Tode, Kills, Strecke und mehr'],
   ['/top', 'Bestenliste: Spielzeit, Tode, Kills, Blöcke, Strecke, Sprünge'],
+  ['/bescheid Name', 'Ich schreib dir, wenn jemand online kommt'],
   ['/adresse', 'Adresse und Version zum Beitreten'],
   ['/start', 'Startet den Server, wenn er aus ist'],
   ['/version', 'Minecraft-Version des Servers'],
@@ -83,6 +87,33 @@ export function formatDuration(seconds: number): string {
 }
 
 export const errorEmbed = (text: string): Embed => ({ color: COLOR_ERROR, description: `⚠️ ${cut(text, 400)}` });
+
+/** Antwort auf /bescheid. Nur der, der fragt, sieht sie. */
+export function watchEmbed(r: { kind: 'added' | 'removed' | 'full'; player: string } | { kind: 'list'; players: string[] }): Embed {
+  // Unterstriche in Namen sonst als Kursiv gelesen.
+  const md = (n: string) => n.replace(/_/g, '\\_');
+  switch (r.kind) {
+    case 'added':
+      return { color: COLOR_ONLINE, description: `🔔 Ich schreib dir, wenn **${md(r.player)}** online kommt. Nochmal \`/bescheid ${r.player}\` schaltet es aus.` };
+    case 'removed':
+      return { color: COLOR_OFFLINE, description: `🔕 Bei **${md(r.player)}** sag ich dir nicht mehr Bescheid.` };
+    case 'full':
+      return errorEmbed('Mehr geht nicht. Schalte erst jemanden mit /bescheid Name aus.');
+    default:
+      return r.players.length
+        ? { color: COLOR_ONLINE, title: '🔔 Du bekommst Bescheid bei', description: r.players.map((p) => `• ${md(p)}`).join(NL), footer: { text: 'Mit /bescheid Name schaltest du jemanden an oder aus.' } }
+        : { color: COLOR_OFFLINE, description: 'Noch bei niemandem. Mit `/bescheid Name` schreib ich dir, wenn die Person online kommt.' };
+  }
+}
+
+/** Direktnachricht, wenn ein Spieler online kommt. */
+export function joinDmEmbed(player: string, uuid: string | undefined, serverName: string): Embed {
+  return {
+    color: COLOR_ONLINE,
+    author: { name: cut(`${player} ist jetzt online`, 256), icon_url: headUrl(player, uuid) },
+    description: cut(`Auf ${serverName.trim() || 'dem Minecraft-Server'}. Mit \`/bescheid ${player}\` im Discord schaltest du das aus.`, 400),
+  };
+}
 
 export type StartResult = 'disabled' | 'missing' | 'running' | 'busy' | 'started' | 'failed';
 

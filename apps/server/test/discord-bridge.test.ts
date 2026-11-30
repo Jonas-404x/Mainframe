@@ -322,7 +322,7 @@ describe('Discord bridge', () => {
       bridge = createDiscordBridge(config, { onChatFromDiscord: onChat, onCommand, log });
       await bridge.start();
       expect(mock.commandsSet).toHaveBeenCalledTimes(1);
-      expect(mock.commandsSet.mock.calls[0][0].map((c: any) => c.name)).toEqual(['status', 'online', 'spielzeit', 'stats', 'top', 'adresse', 'start', 'version', 'hilfe']);
+      expect(mock.commandsSet.mock.calls[0][0].map((c: any) => c.name)).toEqual(['status', 'online', 'spielzeit', 'stats', 'top', 'bescheid', 'adresse', 'start', 'version', 'hilfe']);
       expect(bridge.notes()).toEqual([]);
       const i = interaction();
       await run(i);

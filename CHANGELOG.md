@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Join notifications
+
+- **New Discord command `/bescheid Name`**: the bot sends you a direct message when that player joins the server. Run it again to turn it off, or without a name to see your list. Only you see the answer
+- Works even when join messages in the chat channel are off, at most one message every 10 minutes per player, and up to 10 players per person
+
 ### Scheduled chat messages
 
 - **Nachrichten im Chat** on the Zeitpläne page: up to 10 short messages the server posts in the game chat every 15 minutes up to every 4 hours, for example a Discord invite. Each one can be switched off or sent once right away to try it

@@ -10,7 +10,7 @@ import type { InfoCard } from '../src/discord/commands.ts';
 import { resolveCardChannels } from '../src/discord/commands.ts';
 import { registerDiscord } from '../src/discord/routes.ts';
 import { createDiscordService } from '../src/discord/service.ts';
-import { createDiscordConfig } from '../src/discord/settings.ts';
+import { createDiscordConfig, DISCORD_EVENT_DEFAULTS } from '../src/discord/settings.ts';
 import { setupAndLogin, testConfig, testDeps } from './helpers.ts';
 
 const TOKEN = `${'A'.repeat(24)}.${'B'.repeat(6)}.${'C'.repeat(27)}`;
@@ -38,6 +38,7 @@ function fakeBridge(opts: { failStart?: boolean } = {}) {
       setCards: async (c) => { cards.push(c); },
       notes: () => ['Hinweis'],
       channels: () => channelList,
+      dm: async (userId, embed) => { sent.push({ kind: 'dm', data: { userId, embed } }); return true; },
     };
   };
   return { create, sent, statuses, cards, setChannels: (c: { id: string; name: string }[] | null) => { channelList = c; }, hooks: () => hooksRef!, chat: (m: { author: string; text: string }) => onChat?.(m), config: () => config };
@@ -117,6 +118,34 @@ describe('Discord-Dienst', () => {
     expect(b.sent).toContainEqual({ kind: 'chat', data: { player: 'Steve', uuid: STEVE, text: 'hallo' } });
     expect(b.sent).toContainEqual({ kind: 'event', data: { kind: 'death', player: 'Steve', uuid: STEVE, text: 'Steve was slain by Zombie' } });
     expect(b.sent).toContainEqual({ kind: 'event', data: { kind: 'join', player: 'Alex', text: 'Alex ist beigetreten' } });
+  });
+
+  it('/bescheid merkt sich Spieler und schreibt eine Direktnachricht beim Beitreten', async () => {
+    const config = createDiscordConfig(db);
+    config.update({ enabled: true, ...IDS, serverName: 'Unser Server', events: { ...DISCORD_EVENT_DEFAULTS, join: false } });
+    config.setToken(TOKEN);
+    const e = fakeEngine({ running: true });
+    const b = fakeBridge();
+    const svc = createDiscordService({ engine: e.engine, config, createBridge: b.create });
+    await svc.restart();
+    const ask = (spieler?: string, userId = '123456789012345678') => b.hooks().onCommand!({ name: 'bescheid', options: spieler === undefined ? {} : { spieler }, userId });
+    expect((await ask()).description).toContain('Noch bei niemandem');
+    expect((await ask('Alex')).description).toContain('Alex');
+    expect((await ask(undefined)).description).toContain('Alex');
+    expect((await ask('kein name!')).description).toContain('kein Minecraft-Name');
+    e.line('[19:22:03] [Server thread/INFO]: Alex joined the game');
+    e.line('[19:22:04] [Server thread/INFO]: Steve joined the game');
+    await flush();
+    const dms = b.sent.filter((x) => x.kind === 'dm');
+    expect(dms).toHaveLength(1);
+    expect(dms[0]!.data).toMatchObject({ userId: '123456789012345678', embed: { author: { name: 'Alex ist jetzt online' }, description: expect.stringContaining('Unser Server') } });
+    // Beitritte im Kanal sind aus, die Direktnachricht kommt trotzdem; zweimal kurz nacheinander nur einmal.
+    expect(b.sent.some((x) => x.kind === 'event')).toBe(false);
+    e.line('[19:25:03] [Server thread/INFO]: Alex left the game');
+    e.line('[19:25:04] [Server thread/INFO]: Alex joined the game');
+    await flush();
+    expect(b.sent.filter((x) => x.kind === 'dm')).toHaveLength(1);
+    expect((await ask('alex')).description).toContain('nicht mehr');
   });
 
   it('findet die UUID neuer Spieler in der usercache.json und hält die Reihenfolge', async () => {
