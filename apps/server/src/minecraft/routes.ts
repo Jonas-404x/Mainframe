@@ -18,13 +18,14 @@ import { Transform, type Readable } from 'node:stream';
 import { actionCommands, commandFailed, createSkinCache, isPlayerName, isUuid, listPlayers, OFFLINE_ACTIONS, readAllStats, parseListUuids, PLAYER_ACTIONS, playerDir, readStats, safeLevelName } from './players.ts';
 import { isIp, liveVitals, readBannedIps, readChat } from './player-info.ts';
 import { playerVitals, readNbt } from './nbt.ts';
-import type { MinecraftLeaderboard, MinecraftCrash, MinecraftHistory, MinecraftLeaderboardEntry, MinecraftBackup, MinecraftBackups, MinecraftBadges, MinecraftBannedIp, MinecraftChatLine, MinecraftPlayerAction, MinecraftPlayers, MinecraftPlayerVitals } from '@mainframe/shared';
+import type { MinecraftMaintenance, MinecraftLeaderboard, MinecraftCrash, MinecraftHistory, MinecraftLeaderboardEntry, MinecraftBackup, MinecraftBackups, MinecraftBadges, MinecraftBannedIp, MinecraftChatLine, MinecraftPlayerAction, MinecraftPlayers, MinecraftPlayerVitals } from '@mainframe/shared';
 import { USER_AGENT } from './logic.ts';
 import { assignBadge, parseTeamList, readBadges, saveBadgeList, teamCommands } from './badges.ts';
 import { backupDir, backupName, backupSlug, collectFiles, listBackups, parseBackupName, removeBackup, rotateBackups, worldFolders, writeBackupZip, type BackupPlace } from './backups.ts';
 import { listDir, makeDir, MAX_FILE_UPLOAD, openForDownload, readText, removeEntry, renameEntry, splitPath, uploadFile, writeText } from './file-browser.ts';
 import { dayKey, isDue, markRun, readSchedules, saveSchedules, WINDOW_MIN } from './schedules.ts';
 import { baselineDay, readStatsDays, recordStatsDay } from './stats-days.ts';
+import { DEFAULT_MAINTENANCE_TEXT, kickCommand, kickTargets, MAINTENANCE_KEYS, maintenanceMotd, readMaintenance, saveMaintenance, validateMaintenanceText } from './maintenance.ts';
 import { explainCrashReport, explainStartLog, listCrashReports, readCapped } from './crash.ts';
 import { loadHistory, HISTORY_KEEP_MS, type History } from './history.ts';
 import { broadcastCommand, MAX_BROADCAST_TEXT, nextBroadcast, readBroadcasts, saveBroadcasts } from './broadcasts.ts';
@@ -418,6 +419,45 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
         whitelistOn: props.get('white-list') === 'true',
         players: await listPlayers(dataDir(), await levelName(), list === null ? null : parseListUuids(list)),
       };
+    });
+
+    const maintenanceView = async (): Promise<MinecraftMaintenance> => {
+      const me = await installedApp();
+      const m = await readMaintenance(badgeDir());
+      return { on: !!m, since: m?.since ?? null, message: m?.message ?? DEFAULT_MAINTENANCE_TEXT, restartNeeded: await restartNeeded(me.state === 'running') };
+    };
+    app.get('/api/minecraft/maintenance', maintenanceView);
+
+    app.put<{ Body: { on?: unknown; message?: unknown } | undefined }>('/api/minecraft/maintenance', async (req) => {
+      const me = await installedApp();
+      const on = req.body?.on;
+      if (typeof on !== 'boolean') throw new MainframeError('invalid_input', 'on muss an oder aus sein.');
+      const running = me.state === 'running';
+      const current = await readMaintenance(badgeDir());
+      if (on) {
+        const message = validateMaintenanceText(req.body?.message);
+        const props = parseProperties(await readProps());
+        // Beim zweiten Einschalten (neuer Hinweis) die ursprünglichen Werte behalten.
+        const saved = current?.saved ?? Object.fromEntries(MAINTENANCE_KEYS.map((k) => [k, props.get(k) ?? null])) as Record<(typeof MAINTENANCE_KEYS)[number], string | null>;
+        await saveMaintenance(badgeDir(), { since: current?.since ?? Date.now(), message, saved });
+        await writeProps({ motd: maintenanceMotd(message), 'white-list': 'true', 'enforce-whitelist': 'true' });
+        markEdited();
+        if (running) {
+          await rcon('whitelist on');
+          const list = await rcon('list uuids');
+          const players = await listPlayers(dataDir(), await levelName(), list === null ? null : parseListUuids(list));
+          for (const name of kickTargets(players)) if (isPlayerName(name)) await rcon(kickCommand(name, message));
+        }
+        if (!current) app.events?.add('info', 'Minecraft: Wartung gestartet');
+      } else if (current) {
+        const s = current.saved;
+        await writeProps({ motd: s.motd ?? 'A Minecraft Server', 'white-list': s['white-list'] ?? 'false', 'enforce-whitelist': s['enforce-whitelist'] ?? 'false' });
+        markEdited();
+        if (running && s['white-list'] !== 'true') await rcon('whitelist off');
+        await saveMaintenance(badgeDir(), null);
+        app.events?.add('info', 'Minecraft: Wartung beendet');
+      }
+      return maintenanceView();
     });
 
     app.get('/api/minecraft/leaderboard', async (): Promise<MinecraftLeaderboard> => {

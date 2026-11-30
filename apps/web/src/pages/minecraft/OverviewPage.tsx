@@ -9,6 +9,7 @@ import { size, uptime } from '../../format.ts';
 import { ServerListPreview } from '../../components/minecraft/motd.tsx';
 import { useMinecraft } from './context.ts';
 import { HistoryCard } from './HistoryCard.tsx';
+import { MaintenanceCard } from './MaintenanceCard.tsx';
 
 const TYPE_LABEL = { FABRIC: 'Fabric', PAPER: 'Paper' } as const;
 
@@ -21,12 +22,13 @@ export function OverviewPage() {
   const [friends, setFriends] = useState<string | null>(null);
   const running = app.state === 'running';
 
+  const [motdEpoch, setMotdEpoch] = useState(0);
   useEffect(() => {
     api<{ values: Record<string, string> }>('/api/minecraft/properties').then(
       (r) => setMotd(r.values.motd ?? 'A Minecraft Server'),
       () => setMotd('A Minecraft Server'),
     );
-  }, []);
+  }, [motdEpoch]);
 
   // Adresse für Freunde: der playit.gg-Tunnel, sonst die im Discord eingetragene.
   useEffect(() => {
@@ -118,6 +120,7 @@ export function OverviewPage() {
         <Tile label="Läuft seit" value={running && started !== null ? uptime(Math.max(0, started)) : '–'} />
       </div>
       {!running && <p className="hint">Die Kacheln füllen sich, sobald der Server läuft.</p>}
+      <MaintenanceCard onChange={() => setMotdEpoch((n) => n + 1)} />
       <HistoryCard />
     </div>
   );

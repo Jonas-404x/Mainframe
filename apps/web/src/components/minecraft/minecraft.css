@@ -1784,6 +1784,45 @@ a.mc-nav-item:active {
   }
 }
 
+/* Wartungsmodus */
+.mc-maint-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.mc-maint-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: var(--radius-s);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+}
+.mc-maint[data-on] .mc-maint-icon {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.mc-maint-text {
+  flex: 1;
+  min-width: 0;
+}
+.mc-maint-title {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+.mc-maint-text .hint,
+.mc-maint-note {
+  margin: 0;
+}
+@media (max-width: 560px) {
+  .mc-maint-head {
+    flex-wrap: wrap;
+  }
+}
+
 /* Geplante Chat-Nachrichten */
 .mc-bc-list {
   list-style: none;

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Maintenance mode
+
+- **Wartungsmodus on the Minecraft overview**: only admins (OPs) and players on the whitelist can join. Everyone else is kicked right away with your note, and the server list shows "⚒ Wartung" with the note (after the next restart; the card offers one)
+- Mainframe remembers the old description and whitelist settings and puts them back when maintenance ends
+
 ### Fixes
 
 - **No more `[Rcon: …]` lines in the chat**: Mainframe sets `broadcast-rcon-to-ops=false`, so admins no longer see every command Mainframe sends (for example the badge teams after each start). Takes effect with the next server start

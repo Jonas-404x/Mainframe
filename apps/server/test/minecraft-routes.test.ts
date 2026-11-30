@@ -525,6 +525,34 @@ describe('Minecraft Spieler', () => {
     expect(list.players.find((p: { uuid: string }) => p.uuid === STEVE).lastSeen).not.toBeNull();
   });
 
+  it('Wartung: schaltet Whitelist und Beschreibung um, wirft Fremde raus und stellt alles wieder her', async () => {
+    const { app, cookie, compose } = await setup();
+    compose.execFn = (args) => (args[1] === 'list uuids' ? `There are 2 of a max of 20 players online: Steve (${STEVE}), Alex (${ALEX})` : 'ok');
+    write('usercache.json', JSON.stringify([{ name: 'Steve', uuid: STEVE }, { name: 'Alex', uuid: ALEX }]));
+    write('ops.json', JSON.stringify([{ name: 'Alex', uuid: ALEX, level: 4 }]));
+    write('server.properties', 'motd=Hallo\nwhite-list=false\n');
+    const props = () => fs.readFileSync(path.join(dataDir(), 'server.properties'), 'utf8');
+    const put = (payload: Record<string, unknown>) => app.inject({ method: 'PUT', url: '/api/minecraft/maintenance', headers: { cookie }, payload });
+    expect((await put({ on: true, message: 'zwei\nZeilen' })).statusCode).toBe(400);
+    compose.calls = [];
+    const on = await put({ on: true, message: 'Neue Welt kommt' });
+    expect(on.json()).toMatchObject({ on: true, message: 'Neue Welt kommt' });
+    expect(props()).toContain('white-list=true');
+    expect(props()).toContain('enforce-whitelist=true');
+    expect(props()).toContain('Wartung');
+    expect(compose.calls).toContain('exec minecraft ["rcon-cli","whitelist on"]');
+    expect(compose.calls).toContain('exec minecraft ["rcon-cli","kick Steve Wartung: Neue Welt kommt"]');
+    expect(compose.calls.some((c) => c.includes('kick Alex'))).toBe(false);
+    // Zweites Einschalten mit neuem Text behält die alten Werte.
+    await put({ on: true, message: 'Gleich fertig' });
+    compose.calls = [];
+    const off = await put({ on: false });
+    expect(off.json()).toMatchObject({ on: false });
+    expect(props()).toBe('motd=Hallo\nwhite-list=false\nenforce-whitelist=false\n');
+    expect(compose.calls).toContain('exec minecraft ["rcon-cli","whitelist off"]');
+    expect((await app.inject({ method: 'GET', url: '/api/minecraft/maintenance', headers: { cookie } })).json().on).toBe(false);
+  });
+
   it('Bestenliste merkt sich den Stand des Tages und liefert den Vergleichsstand', async () => {
     const { app, cookie, state } = await setup();
     state.running = false;
