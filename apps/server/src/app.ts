@@ -48,6 +48,8 @@ import { registerPowerRoutes } from './power/routes.ts';
 import { createRealPowerSystem, type PowerSystem } from './power/wol.ts';
 import { createShareService, type ShareService } from './share/service.ts';
 import { createRealShareSystem } from './share/system.ts';
+import { registerFilesRoutes } from './files/routes.ts';
+import { createFilesService, type FilesService } from './files/service.ts';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -96,6 +98,8 @@ export interface AppDeps {
   kiosk?: KioskStore;
   /** Netzwerkfreigabe (Tests). Standard: echtes Samba, nur auf dem Linux-Server aktiv. */
   share?: ShareService;
+  /** Seite „Dateien“ (Tests). Standard: der Freigabe-Ordner auf der Festplatte. */
+  files?: FilesService;
   /** Wake-on-LAN, Neustart, Herunterfahren (Tests). */
   power?: PowerSystem;
   /** Verzögerung vor Neustart/Herunterfahren (Tests: 0). Standard 1000 ms. */
@@ -152,6 +156,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   registerShareRoutes(app, {
     share: deps.share ?? createShareService(createRealShareSystem(), { root: deps.config.shareRoot, mount: deps.config.shareMount }),
     db: deps.db,
+    events,
+  });
+  const shareSystem = createRealShareSystem();
+  registerFilesRoutes(app, {
+    files:
+      deps.files ??
+      createFilesService({ root: deps.config.filesRoot, mount: deps.config.shareMount, shareRoot: deps.config.shareRoot, sys: shareSystem }),
     events,
   });
   registerAdminRoutes(app, {

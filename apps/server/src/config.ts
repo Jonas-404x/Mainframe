@@ -11,6 +11,8 @@ export interface Config {
   shareRoot: string;
   /** Einhängepunkt der Festplatte, auf der shareRoot liegt. */
   shareMount: string;
+  /** Stammordner der Seite „Dateien“ (Standard: der Freigabe-Ordner). */
+  filesRoot: string;
 }
 
 /** Wurzel des Repos (apps/server/src → ../../..). */
@@ -34,5 +36,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const shareRoot = path.posix.resolve(env.MAINFRAME_SHARE_ROOT ?? '/mnt/hdd/Mainframe');
   const shareMount = path.posix.resolve(env.MAINFRAME_SHARE_MOUNT ?? '/mnt/hdd');
 
-  return { dataRoot, port, dev, catalogDir, webDistDir, shareRoot, shareMount };
+  const filesRoot = env.MAINFRAME_FILES_ROOT ? path.posix.resolve(env.MAINFRAME_FILES_ROOT) : shareRoot;
+
+  return { dataRoot, port, dev, catalogDir, webDistDir, shareRoot, shareMount, filesRoot };
 }
