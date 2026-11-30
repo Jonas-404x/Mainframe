@@ -18,6 +18,8 @@ import { OverviewPage } from './minecraft/OverviewPage.tsx';
 import { PropertiesPage } from './minecraft/PropertiesPage.tsx';
 import { SoftwarePage } from './minecraft/SoftwarePage.tsx';
 import { WorldsPage } from './minecraft/WorldsPage.tsx';
+import { BackupsPage } from './minecraft/BackupsPage.tsx';
+import { SchedulesPage } from './minecraft/SchedulesPage.tsx';
 import { DiscordPage } from './minecraft/DiscordPage.tsx';
 import { InternetPage } from './minecraft/InternetPage.tsx';
 import { PlayersPage } from './minecraft/PlayersPage.tsx';
@@ -55,8 +57,8 @@ export const MC_NAV: { group: string; items: NavItem[] }[] = [
   ] },
   { group: 'Welt', items: [
     { path: 'welten', label: 'Welten', icon: Globe2, page: WorldsPage },
-    { path: 'backups', label: 'Backups', icon: Archive },
-    { path: 'zeitplaene', label: 'Zeitpläne', icon: CalendarClock },
+    { path: 'backups', label: 'Backups', icon: Archive, page: BackupsPage },
+    { path: 'zeitplaene', label: 'Zeitpläne', icon: CalendarClock, page: SchedulesPage },
   ] },
   { group: 'Inhalte', items: [
     { path: 'mods', label: 'Mods', icon: Blocks, page: ModsPage },

@@ -141,7 +141,8 @@ describe('Minecraft-Panel', () => {
     const nav = await screen.findByRole('navigation', { name: 'Minecraft-Bereiche' });
     for (const g of ['Server', 'Welt', 'Inhalte', 'Einstellungen']) expect(nav).toHaveTextContent(g);
     expect(screen.getByRole('link', { name: 'Eigenschaften' })).toHaveAttribute('href', '/minecraft/eigenschaften');
-    expect(screen.queryByRole('link', { name: /Backups/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Backups' })).toHaveAttribute('href', '/minecraft/backups');
+    expect(screen.queryByRole('link', { name: /Dateien/ })).not.toBeInTheDocument();
     expect(nav).toHaveTextContent('Kommt bald');
     expect(await screen.findByText('1/20 online')).toBeInTheDocument();
   });

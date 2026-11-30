@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Backups and schedules
+
+- **Backups on the USB disk**: "Jetzt sichern" on the new Backups page saves the current world as a .zip into the network drive folder `Minecraft-Backups`, so it can also be opened on the PC. The server keeps running; Mainframe pauses saving for the moment of the copy (`save-off` / `save-on`)
+- Nothing is written when the disk is not mounted, so a backup never fills the system disk by accident
+- **Restore** puts a backup next to the other worlds as its own world; the current world stays as it is, and "Spielen" switches to it when you want
+- **Zeitpläne page**: a daily backup at a chosen time (keeps the last 3, 7, 14 or 30 automatic ones; your own backups are never removed) and an optional daily restart with a chat warning one minute before. A stopped server is never started by a schedule
+
 ### Badges for players
 
 - **Badges like [Admin]**: create them on the Spieler page (tab "Badges") with name, Minecraft colour and bold, and give one to a player in the player detail. In the game the badge stands in front of the name in chat, the tab list and above the head, done with scoreboard teams, so no plugin is needed

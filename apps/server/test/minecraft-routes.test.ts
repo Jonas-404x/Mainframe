@@ -9,7 +9,7 @@ import type { DockerStatus } from '../src/apps/docker-status.ts';
 import { createAppEngine } from '../src/apps/engine.ts';
 import { createStateStore } from '../src/apps/state-store.ts';
 import { loadCatalog } from '../src/catalog/loader.ts';
-import { registerMinecraft } from '../src/minecraft/routes.ts';
+import { registerMinecraft, type MinecraftDeps } from '../src/minecraft/routes.ts';
 import { setupAndLogin, testConfig, testDeps } from './helpers.ts';
 
 const repoRoot = path.resolve(import.meta.dirname, '../../..');
@@ -62,7 +62,7 @@ afterEach(async () => {
   fs.rmSync(dataRoot, { recursive: true, force: true });
 });
 
-async function setup(opts: { install?: Record<string, unknown> | null } = {}) {
+async function setup(opts: { install?: Record<string, unknown> | null; deps?: Partial<MinecraftDeps> } = {}) {
   const compose = new FakeCompose();
   const state: { running: boolean; startedAt?: string } = { running: true };
   compose.state = state;
@@ -73,7 +73,7 @@ async function setup(opts: { install?: Record<string, unknown> | null } = {}) {
     docker: fakeDocker(state),
     store: createStateStore(dataRoot),
   });
-  const plugin = registerMinecraft(engine, { fetchImpl: fakeFetch, lanAddress: () => '192.168.1.20' });
+  const plugin = registerMinecraft(engine, { fetchImpl: fakeFetch, lanAddress: () => '192.168.1.20', ...opts.deps });
   const app = await buildApp(testDeps({ config: testConfig({ dataRoot }), engine, plugins: [plugin] }));
   openApps.push(app);
   const cookie = await setupAndLogin(app);
@@ -638,5 +638,83 @@ describe('Minecraft Spieler', () => {
     const { app, cookie } = await setup();
     expect((await app.inject({ method: 'GET', url: '/api/minecraft/skins/5627dd98-e6be-3c21-b8a8-e92344183641', headers: { cookie } })).statusCode).toBe(404);
     expect((await app.inject({ method: 'GET', url: '/api/minecraft/skins/a.b', headers: { cookie } })).statusCode).toBe(400);
+  });
+});
+
+describe('Minecraft Backups', () => {
+  const dataDir = () => path.join(dataRoot, 'apps', 'minecraft', 'data');
+  const hdd = () => path.join(dataRoot, 'hdd');
+  const place = (mounted: { on: boolean }) => ({
+    dir: path.join(hdd(), 'Mainframe', 'Minecraft-Backups'), mount: hdd(), isMounted: async () => mounted.on, label: 'Netzlaufwerk',
+  });
+  const waitIdle = async (app: Awaited<ReturnType<typeof setup>>['app'], cookie: string) => {
+    for (let i = 0; i < 100; i++) {
+      const b = (await app.inject({ method: 'GET', url: '/api/minecraft/backups', headers: { cookie } })).json();
+      if (!b.busy) return b;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    throw new Error('backup hängt');
+  };
+
+  it('sichert die laufende Welt mit save-off und schaltet das Speichern danach wieder ein', async () => {
+    fs.mkdirSync(hdd(), { recursive: true });
+    const mounted = { on: true };
+    const { app, cookie, compose } = await setup({ deps: { backup: place(mounted) } });
+    fs.mkdirSync(path.join(dataDir(), 'world'), { recursive: true });
+    fs.writeFileSync(path.join(dataDir(), 'world', 'level.dat'), 'L');
+    compose.calls = [];
+    const res = await app.inject({ method: 'POST', url: '/api/minecraft/backups', headers: { cookie } });
+    expect(res.statusCode).toBe(200);
+    const body = await waitIdle(app, cookie);
+    expect(body.lastError).toBeNull();
+    expect(body.backups).toHaveLength(1);
+    expect(body.backups[0]).toMatchObject({ world: 'world', kind: 'manuell' });
+    const rcon = compose.calls.filter((c) => c.startsWith('exec')).map((c) => JSON.parse(c.slice('exec minecraft '.length))[1]);
+    expect(rcon).toEqual(['save-off', 'save-all flush', 'save-on']);
+    expect(fs.existsSync(path.join(place(mounted).dir, body.backups[0].name))).toBe(true);
+
+    // Wiederherstellen legt eine eigene Welt an, die alte bleibt.
+    const restore = await app.inject({ method: 'POST', url: `/api/minecraft/backups/${body.backups[0].name}/restore`, headers: { cookie } });
+    expect(restore.statusCode).toBe(200);
+    expect(restore.json().name).toMatch(/^world-backup-\d{4}-\d{2}-\d{2}$/);
+    expect(fs.readFileSync(path.join(dataDir(), restore.json().name, 'level.dat'), 'utf8')).toBe('L');
+    expect(fs.readFileSync(path.join(dataDir(), 'world', 'level.dat'), 'utf8')).toBe('L');
+    expect(compose.calls).not.toContain('restart');
+
+    const del = await app.inject({ method: 'DELETE', url: `/api/minecraft/backups/${body.backups[0].name}`, headers: { cookie } });
+    expect(del.statusCode).toBe(200);
+    expect((await waitIdle(app, cookie)).backups).toEqual([]);
+  });
+
+  it('meldet eine fehlende Festplatte und schreibt dann nichts', async () => {
+    const mounted = { on: false };
+    const { app, cookie } = await setup({ deps: { backup: place(mounted) } });
+    fs.mkdirSync(path.join(dataDir(), 'world'), { recursive: true });
+    fs.writeFileSync(path.join(dataDir(), 'world', 'level.dat'), 'L');
+    const res = await app.inject({ method: 'POST', url: '/api/minecraft/backups', headers: { cookie } });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().message).toContain('nicht eingebunden');
+    expect(fs.existsSync(hdd())).toBe(false);
+    const list = (await app.inject({ method: 'GET', url: '/api/minecraft/backups', headers: { cookie } })).json();
+    expect(list.diskMounted).toBe(false);
+  });
+
+  it('weist fremde Dateinamen beim Löschen und Wiederherstellen ab', async () => {
+    fs.mkdirSync(path.join(hdd(), 'Mainframe', 'Minecraft-Backups'), { recursive: true });
+    fs.writeFileSync(path.join(hdd(), 'Mainframe', 'Minecraft-Backups', 'privat.zip'), 'x');
+    const { app, cookie } = await setup({ deps: { backup: place({ on: true }) } });
+    expect((await app.inject({ method: 'DELETE', url: '/api/minecraft/backups/privat.zip', headers: { cookie } })).statusCode).toBe(400);
+    expect((await app.inject({ method: 'POST', url: '/api/minecraft/backups/..%2Fprivat.zip/restore', headers: { cookie } })).statusCode).toBe(400);
+    expect(fs.existsSync(path.join(hdd(), 'Mainframe', 'Minecraft-Backups', 'privat.zip'))).toBe(true);
+  });
+
+  it('speichert Zeitpläne und lehnt kaputte Uhrzeiten ab', async () => {
+    const { app, cookie } = await setup({ deps: { backup: place({ on: true }) } });
+    const put = (payload: object) => app.inject({ method: 'PUT', url: '/api/minecraft/schedules', headers: { cookie }, payload });
+    expect((await put({ backup: { enabled: true, time: '4:00', keep: 7 }, restart: { enabled: false, time: '05:00' } })).statusCode).toBe(400);
+    const ok = await put({ backup: { enabled: true, time: '04:00', keep: 3 }, restart: { enabled: false, time: '05:00' } });
+    expect(ok.statusCode).toBe(200);
+    const list = (await app.inject({ method: 'GET', url: '/api/minecraft/backups', headers: { cookie } })).json();
+    expect(list.schedules).toEqual({ backup: { enabled: true, time: '04:00', keep: 3 }, restart: { enabled: false, time: '05:00' } });
   });
 });

@@ -18,14 +18,20 @@ import { Transform, type Readable } from 'node:stream';
 import { actionCommands, commandFailed, createSkinCache, isPlayerName, isUuid, listPlayers, OFFLINE_ACTIONS, parseListUuids, PLAYER_ACTIONS, playerDir, readStats, safeLevelName } from './players.ts';
 import { isIp, liveVitals, readBannedIps, readChat } from './player-info.ts';
 import { playerVitals, readNbt } from './nbt.ts';
-import type { MinecraftBadges, MinecraftBannedIp, MinecraftChatLine, MinecraftPlayerAction, MinecraftPlayers, MinecraftPlayerVitals } from '@mainframe/shared';
+import type { MinecraftBackup, MinecraftBackups, MinecraftBadges, MinecraftBannedIp, MinecraftChatLine, MinecraftPlayerAction, MinecraftPlayers, MinecraftPlayerVitals } from '@mainframe/shared';
 import { USER_AGENT } from './logic.ts';
 import { assignBadge, parseTeamList, readBadges, saveBadgeList, teamCommands } from './badges.ts';
+import { backupDir, backupName, backupSlug, collectFiles, listBackups, parseBackupName, removeBackup, rotateBackups, worldFolders, writeBackupZip, type BackupPlace } from './backups.ts';
+import { isDue, markRun, readSchedules, saveSchedules, WINDOW_MIN } from './schedules.ts';
 
 export interface MinecraftDeps {
   fetchImpl?: typeof fetch;
   /** Eigene Adresse im Heimnetz (Tests). */
   lanAddress?: () => string | null;
+  /** Wohin Backups gehen. Fehlt es, gibt es keine Backups. label: wie der Ordner auf dem PC heißt. */
+  backup?: BackupPlace & { label: string };
+  /** Abstand der Zeitplan-Prüfung (Tests). */
+  scheduleTickMs?: number;
 }
 
 const MAX_UPLOAD = 100 * 1024 * 1024;
@@ -325,6 +331,30 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
     // Reste eines abgebrochenen Uploads (Neustart mittendrin) wegräumen.
     void fs.rm(stagingDir(), { recursive: true, force: true }).catch(() => {});
 
+    /**
+     * Welt-ZIP sicher nach tmp (im Staging-Ordner) entpacken, Besitzer setzen und unter einem freien
+     * Namen in den Datenordner legen. Nichts Vorhandenes wird überschrieben. Liefert den Ordnernamen.
+     */
+    const importWorldZip = async (zip: string, tmp: string, stem: string, zipBytes: number, preferStem = false): Promise<string> => {
+      const base = dataDir();
+      const fsInfo = await fs.statfs(base).catch(() => null);
+      let levelLabel: string | null;
+      try {
+        // Entpackt nie mehr, als auf der Platte frei ist (1 GB bleibt übrig): schützt vor ZIP-Bomben.
+        const free = fsInfo ? fsInfo.bavail * fsInfo.bsize - zipBytes - 1024 ** 3 : DEFAULT_WORLD_LIMITS.maxTotalBytes;
+        levelLabel = (await extractWorld(zip, tmp, { ...DEFAULT_WORLD_LIMITS, maxTotalBytes: Math.max(0, Math.min(DEFAULT_WORLD_LIMITS.maxTotalBytes, free)) })).levelName;
+      } catch (err) {
+        if (err instanceof WorldZipError) throw new MainframeError('invalid_world', err.message, 400);
+        throw err;
+      }
+      // Besitzer setzen, solange die Welt noch im geschützten Ordner liegt.
+      const owner = await fs.stat(base);
+      await chownTree(tmp, owner.uid, owner.gid).catch(() => app.events?.add('warn', 'Minecraft: Besitzer der neuen Welt ließ sich nicht setzen'));
+      const name = await freeWorldName(base, (preferStem && stem) || levelLabel || stem || 'welt');
+      await fs.rename(tmp, path.join(base, name));
+      return name;
+    };
+
     // Welt hochladen: ZIP als Strom auf die Platte, sicher entpacken, als eigener Ordner ablegen.
     app.register(async (scope) => {
       scope.addContentTypeParser('application/zip', (_req, payload, done) => done(null, payload));
@@ -359,21 +389,8 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
             },
           });
           await pipeline(req.body as Readable, cap, createWriteStream(zip, { flags: 'wx' }));
-          let levelLabel: string | null;
-          try {
-            // Entpackt nie mehr, als auf der Platte frei ist (1 GB bleibt übrig): schützt vor ZIP-Bomben.
-            const free = fsInfo ? fsInfo.bavail * fsInfo.bsize - length - 1024 ** 3 : DEFAULT_WORLD_LIMITS.maxTotalBytes;
-            levelLabel = (await extractWorld(zip, tmp, { ...DEFAULT_WORLD_LIMITS, maxTotalBytes: Math.max(0, Math.min(DEFAULT_WORLD_LIMITS.maxTotalBytes, free)) })).levelName;
-          } catch (err) {
-            if (err instanceof WorldZipError) throw new MainframeError('invalid_world', err.message, 400);
-            throw err;
-          }
           const stem = typeof req.query.file === 'string' ? req.query.file.replace(/\.zip$/i, '') : '';
-          // Besitzer setzen, solange die Welt noch im geschützten Ordner liegt.
-          const owner = await fs.stat(base);
-          await chownTree(tmp, owner.uid, owner.gid).catch(() => app.events?.add('warn', 'Minecraft: Besitzer der neuen Welt ließ sich nicht setzen'));
-          const name = await freeWorldName(base, levelLabel ?? (stem || 'welt'));
-          await fs.rename(tmp, path.join(base, name));
+          const name = await importWorldZip(zip, tmp, stem, length);
           app.events?.add('info', `Minecraft: Welt ${name} hochgeladen`);
           return { name, label: await worldLabel(path.join(base, name)) };
         } finally {
@@ -540,6 +557,182 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
       const p = await knownPlayer(req.params.uuid);
       const saved = await assignBadge(badgeDir(), p.uuid, p.name, req.body?.badge ?? null);
       return { ...saved, applied: await applyBadges() };
+    });
+
+    // Backups auf der USB-Festplatte und Zeitpläne. Teilen sich worldBusy mit den Welt-Aktionen.
+    const place = deps.backup ?? null;
+    let backupRunning = false;
+    let backupError: string | null = null;
+    const backupsDir = async (create: boolean) => {
+      if (!place) throw new MainframeError('disk_missing', 'Für Backups ist keine Festplatte eingerichtet.', 409);
+      return backupDir(place, create);
+    };
+    const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms).unref?.());
+    /** Ein Backup der aktuellen Welt. Läuft der Server, schreibt er währenddessen nichts (save-off). */
+    const runBackup = async (kind: MinecraftBackup['kind']): Promise<MinecraftBackup | null> => {
+      if (worldBusy) throw new MainframeError('busy', 'Gerade passiert schon etwas mit den Welten.', 409);
+      worldBusy = true;
+      backupRunning = true;
+      let saveOff = false;
+      try {
+        const dir = (await backupsDir(true))!;
+        const base = dataDir();
+        await assertRealDir(base);
+        const level = await levelName();
+        const folders = await worldFolders(base, level);
+        if (folders.length === 0) throw new MainframeError('not_found', 'Es gibt noch keine Welt zum Sichern.', 404);
+        const me = await installedApp();
+        const running = me.state === 'running';
+        // Automatisch und Server aus: nur sichern, wenn sich seit dem letzten Backup etwas geändert hat.
+        if (kind === 'auto' && !running) {
+          const levelDat = await fs.lstat(path.join(base, level, 'level.dat')).catch(() => null);
+          const last = (await listBackups(dir)).find((b) => b.world === backupSlug(level));
+          if (levelDat && last && Date.parse(last.at) > levelDat.mtimeMs) return null;
+        }
+        const { bytes } = await collectFiles(base, folders);
+        const space = await fs.statfs(dir).catch(() => null);
+        if (space && space.bavail * space.bsize < bytes + 512 * 1024 ** 2) {
+          throw new MainframeError('no_space', 'Auf der Festplatte ist nicht genug Platz für das Backup.', 507);
+        }
+        if (running) {
+          if ((await rcon('save-off')) === null) throw new MainframeError('not_ready', 'Der Server hat nicht geantwortet. Versuch es gleich nochmal.', 409);
+          saveOff = true;
+          if ((await rcon('save-all flush')) === null) throw new MainframeError('not_ready', 'Der Server hat nicht geantwortet. Versuch es gleich nochmal.', 409);
+        }
+        const name = backupName(level, kind);
+        const size = await writeBackupZip(base, folders, dir, name);
+        if (saveOff) { await rcon('save-on'); saveOff = false; }
+        if (kind === 'auto') {
+          const keep = (await readSchedules(badgeDir())).backup.keep;
+          await rotateBackups(dir, keep).catch(() => app.events?.add('warn', 'Minecraft: alte Backups ließen sich nicht aufräumen'));
+        }
+        app.events?.add('info', `Minecraft: Backup ${name}`);
+        backupError = null;
+        return (await listBackups(dir)).find((b) => b.name === name) ?? null;
+      } finally {
+        // Immer wieder einschalten, sonst speichert der Server nie mehr.
+        if (saveOff) await rcon('save-on');
+        worldBusy = false;
+        backupRunning = false;
+      }
+    };
+    /** Im Hintergrund, damit eine große Welt nicht an der Zeitgrenze der Anfrage scheitert. */
+    const startBackup = (kind: MinecraftBackup['kind']) => {
+      if (worldBusy) throw new MainframeError('busy', 'Gerade passiert schon etwas mit den Welten.', 409);
+      const job = runBackup(kind);
+      job.catch((err: unknown) => {
+        const msg = err instanceof MainframeError ? err.message : 'Das Backup ist fehlgeschlagen.';
+        if (msg !== backupError) app.events?.add('warn', `Minecraft: Backup fehlgeschlagen: ${msg}`);
+        backupError = msg;
+      });
+      return job;
+    };
+
+    let restartPending = false;
+    const say = (text: string) => rcon(`tellraw @a ${JSON.stringify([{ text: '[Mainframe] ', color: 'gold' }, { text, color: 'yellow' }])}`);
+    const scheduledRestart = async () => {
+      restartPending = true;
+      try {
+        await say('Der Server startet in 1 Minute neu.');
+        await sleep(50_000);
+        await say('Neustart in 10 Sekunden.');
+        await sleep(10_000);
+        // Ein laufendes Backup erst fertig werden lassen (höchstens 30 Minuten).
+        for (let i = 0; worldBusy && i < 360; i++) await sleep(5000);
+        const me = await installedApp();
+        // Nie einen gestoppten Server starten.
+        if (me.state !== 'running' || me.busy || worldBusy) return;
+        app.insights?.userAction(MINECRAFT_ID, 'restart');
+        await engine.restart(MINECRAFT_ID);
+        app.events?.add('info', 'Minecraft: geplanter Neustart');
+      } finally {
+        restartPending = false;
+      }
+    };
+    const tickSchedules = async (now = new Date()) => {
+      if (!(await engine.list()).some((a) => a.id === MINECRAFT_ID)) return;
+      const s = await readSchedules(badgeDir());
+      if (s.backup.enabled && !worldBusy && isDue(now, s.backup.time, s.lastRun.backup, WINDOW_MIN.backup)) {
+        // Erst bei Erfolg als erledigt merken: so versucht er es im Zeitfenster nochmal (Platte weg, Server startet gerade).
+        await startBackup('auto').then(() => markRun(badgeDir(), 'backup', now), () => {});
+      }
+      if (s.restart.enabled && !restartPending && isDue(now, s.restart.time, s.lastRun.restart, WINDOW_MIN.restart)) {
+        await markRun(badgeDir(), 'restart', now);
+        const me = (await engine.list()).find((a) => a.id === MINECRAFT_ID);
+        if (me?.state === 'running' && !me.busy) void scheduledRestart().catch(() => app.events?.add('warn', 'Minecraft: geplanter Neustart ging nicht'));
+      }
+    };
+    const scheduleTimer = setInterval(() => void tickSchedules().catch(() => {}), deps.scheduleTickMs ?? 30_000);
+    scheduleTimer.unref?.();
+    app.addHook('onClose', async () => clearInterval(scheduleTimer));
+
+    app.get('/api/minecraft/backups', async (): Promise<MinecraftBackups> => {
+      await installedApp();
+      const s = await readSchedules(badgeDir());
+      const mounted = place ? await place.isMounted(place.mount) : false;
+      let backups: MinecraftBackup[] = [];
+      let freeBytes: number | null = null;
+      if (mounted) {
+        const dir = await backupsDir(false).catch(() => null);
+        if (dir) backups = await listBackups(dir);
+        const space = await fs.statfs(place!.mount).catch(() => null);
+        freeBytes = space ? space.bavail * space.bsize : null;
+      }
+      return {
+        diskMounted: mounted, folder: deps.backup?.label ?? '', freeBytes, backups, busy: backupRunning,
+        schedules: { backup: s.backup, restart: s.restart }, lastRun: s.lastRun, lastError: backupError,
+      };
+    });
+
+    app.post('/api/minecraft/backups', async () => {
+      await installedApp();
+      await backupsDir(true);
+      void startBackup('manuell').catch(() => {});
+      return { started: true };
+    });
+
+    app.delete<{ Params: { name: string } }>('/api/minecraft/backups/:name', async (req) => {
+      await installedApp();
+      const dir = await backupsDir(false);
+      if (!dir) throw new MainframeError('not_found', 'Dieses Backup gibt es nicht.', 404);
+      await removeBackup(dir, req.params.name);
+      app.events?.add('info', `Minecraft: Backup ${req.params.name} gelöscht`);
+      return { ok: true };
+    });
+
+    // Wiederherstellen legt das Backup als eigene Welt neben die anderen. Gespielt wird sie erst mit „Spielen“.
+    app.post<{ Params: { name: string } }>('/api/minecraft/backups/:name/restore', async (req) => {
+      await installedApp();
+      const info = parseBackupName(req.params.name);
+      if (!info) throw new MainframeError('invalid_input', 'Das ist kein Backup von Mainframe.', 400);
+      const dir = await backupsDir(false);
+      const file = dir ? path.join(dir, req.params.name) : null;
+      const st = file ? await fs.lstat(file).catch(() => null) : null;
+      if (!file || !st?.isFile()) throw new MainframeError('not_found', 'Dieses Backup gibt es nicht.', 404);
+      if (worldBusy) throw new MainframeError('busy', 'Gerade passiert schon etwas mit den Welten.', 409);
+      worldBusy = true;
+      const staging = stagingDir();
+      const tmp = path.join(staging, randomUUID());
+      try {
+        await fs.mkdir(staging, { recursive: true, mode: 0o700 });
+        await fs.chmod(staging, 0o700);
+        await assertRealDir(staging);
+        const d = info.at;
+        const stem = `${info.world}-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const name = await importWorldZip(file, tmp, stem, st.size, true);
+        app.events?.add('info', `Minecraft: Backup ${req.params.name} als Welt ${name} wiederhergestellt`);
+        return { name, label: await worldLabel(path.join(dataDir(), name)) };
+      } finally {
+        worldBusy = false;
+        await fs.rm(tmp, { recursive: true, force: true }).catch(() => {});
+      }
+    });
+
+    app.put<{ Body: unknown }>('/api/minecraft/schedules', async (req) => {
+      await installedApp();
+      const s = await saveSchedules(badgeDir(), req.body);
+      app.events?.add('info', 'Minecraft: Zeitpläne geändert');
+      return { schedules: { backup: s.backup, restart: s.restart }, lastRun: s.lastRun };
     });
   };
 }
