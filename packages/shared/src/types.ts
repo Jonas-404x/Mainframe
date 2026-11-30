@@ -479,6 +479,20 @@ export interface MinecraftBroadcast {
   enabled: boolean;
 }
 
+/** Ein Messpunkt im Verlauf. null: nicht gemessen (Server aus oder keine Antwort). */
+export interface MinecraftHistoryPoint {
+  at: number;
+  players: number | null;
+  tps: number | null;
+  memMb: number | null;
+}
+
+export interface MinecraftHistory {
+  points: MinecraftHistoryPoint[];
+  /** RAM, den der Server bekommt (aus den Einstellungen), in MB. */
+  memLimitMb: number | null;
+}
+
 export interface MinecraftBackups {
   /** false: Festplatte nicht eingebunden. */
   diskMounted: boolean;

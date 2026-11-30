@@ -8,6 +8,7 @@ import { useAppUsage } from '../../api/useAppUsage.ts';
 import { size, uptime } from '../../format.ts';
 import { ServerListPreview } from '../../components/minecraft/motd.tsx';
 import { useMinecraft } from './context.ts';
+import { HistoryCard } from './HistoryCard.tsx';
 
 const TYPE_LABEL = { FABRIC: 'Fabric', PAPER: 'Paper' } as const;
 
@@ -117,6 +118,7 @@ export function OverviewPage() {
         <Tile label="Läuft seit" value={running && started !== null ? uptime(Math.max(0, started)) : '–'} />
       </div>
       {!running && <p className="hint">Die Kacheln füllen sich, sobald der Server läuft.</p>}
+      <HistoryCard />
     </div>
   );
 }

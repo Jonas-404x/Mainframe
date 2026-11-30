@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### History charts
+
+- **Verlauf on the Minecraft overview**: players, TPS and RAM over the last 6 or 24 hours, measured once a minute while the server runs. The TPS chart marks 15 as the line below which the server lags, the RAM chart goes up to the RAM the server gets
+- Kept for 24 hours and saved next to the server folder, so a Mainframe restart does not wipe the curve. Times when the server was off show as a gap
+
 ### Join notifications
 
 - **New Discord command `/bescheid Name`**: the bot sends you a direct message when that player joins the server. Run it again to turn it off, or without a name to see your list. Only you see the answer
