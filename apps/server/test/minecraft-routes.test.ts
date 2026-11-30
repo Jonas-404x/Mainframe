@@ -525,6 +525,20 @@ describe('Minecraft Spieler', () => {
     expect(list.players.find((p: { uuid: string }) => p.uuid === STEVE).lastSeen).not.toBeNull();
   });
 
+  it('Bestenliste merkt sich den Stand des Tages und liefert den Vergleichsstand', async () => {
+    const { app, cookie, state } = await setup();
+    state.running = false;
+    write(`world/stats/${STEVE}.json`, JSON.stringify({ stats: { 'minecraft:custom': { 'minecraft:play_time': 7200 } } }));
+    write('usercache.json', JSON.stringify([{ name: 'Steve', uuid: STEVE }]));
+    const days = path.join(dataRoot, 'apps', 'minecraft', 'mainframe-stats-days.json');
+    const old = { playTimeSeconds: 1, deaths: 0, mobKills: 0, playerKills: 0, jumps: 0, distanceKm: 0, blocksMined: 0 };
+    fs.writeFileSync(days, JSON.stringify([{ day: '2020-01-01', stats: { [STEVE]: old } }]));
+    const body = (await app.inject({ method: 'GET', url: '/api/minecraft/leaderboard', headers: { cookie } })).json();
+    expect(body.players.map((p: { name: string }) => p.name)).toEqual(['Steve']);
+    expect(body.baseline).toEqual({ day: '2020-01-01', stats: { [STEVE]: old } });
+    expect(JSON.parse(fs.readFileSync(days, 'utf8'))).toHaveLength(2);
+  });
+
   it('führt feste Aktionen aus, Streiche nur bei Online-Spielern', async () => {
     const { app, cookie, compose } = await setup();
     compose.execFn = online;

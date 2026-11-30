@@ -18,12 +18,13 @@ import { Transform, type Readable } from 'node:stream';
 import { actionCommands, commandFailed, createSkinCache, isPlayerName, isUuid, listPlayers, OFFLINE_ACTIONS, readAllStats, parseListUuids, PLAYER_ACTIONS, playerDir, readStats, safeLevelName } from './players.ts';
 import { isIp, liveVitals, readBannedIps, readChat } from './player-info.ts';
 import { playerVitals, readNbt } from './nbt.ts';
-import type { MinecraftCrash, MinecraftHistory, MinecraftLeaderboardEntry, MinecraftBackup, MinecraftBackups, MinecraftBadges, MinecraftBannedIp, MinecraftChatLine, MinecraftPlayerAction, MinecraftPlayers, MinecraftPlayerVitals } from '@mainframe/shared';
+import type { MinecraftLeaderboard, MinecraftCrash, MinecraftHistory, MinecraftLeaderboardEntry, MinecraftBackup, MinecraftBackups, MinecraftBadges, MinecraftBannedIp, MinecraftChatLine, MinecraftPlayerAction, MinecraftPlayers, MinecraftPlayerVitals } from '@mainframe/shared';
 import { USER_AGENT } from './logic.ts';
 import { assignBadge, parseTeamList, readBadges, saveBadgeList, teamCommands } from './badges.ts';
 import { backupDir, backupName, backupSlug, collectFiles, listBackups, parseBackupName, removeBackup, rotateBackups, worldFolders, writeBackupZip, type BackupPlace } from './backups.ts';
 import { listDir, makeDir, MAX_FILE_UPLOAD, openForDownload, readText, removeEntry, renameEntry, splitPath, uploadFile, writeText } from './file-browser.ts';
-import { isDue, markRun, readSchedules, saveSchedules, WINDOW_MIN } from './schedules.ts';
+import { dayKey, isDue, markRun, readSchedules, saveSchedules, WINDOW_MIN } from './schedules.ts';
+import { baselineDay, readStatsDays, recordStatsDay } from './stats-days.ts';
 import { explainCrashReport, explainStartLog, listCrashReports, readCapped } from './crash.ts';
 import { loadHistory, HISTORY_KEEP_MS, type History } from './history.ts';
 import { broadcastCommand, MAX_BROADCAST_TEXT, nextBroadcast, readBroadcasts, saveBroadcasts } from './broadcasts.ts';
@@ -419,9 +420,13 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
       };
     });
 
-    app.get('/api/minecraft/leaderboard', async (): Promise<MinecraftLeaderboardEntry[]> => {
+    app.get('/api/minecraft/leaderboard', async (): Promise<MinecraftLeaderboard> => {
       await installedApp();
-      return readAllStats(dataDir(), await levelName());
+      const players: MinecraftLeaderboardEntry[] = await readAllStats(dataDir(), await levelName());
+      // Erster Stand des Tages auch hier, damit die Aufsteiger nicht erst auf den Takt warten.
+      await recordStatsDay(badgeDir(), dayKey(new Date()), players).catch(() => {});
+      const base = baselineDay(await readStatsDays(badgeDir()), dayKey(new Date()));
+      return { players, baseline: base ? { day: base.day, stats: base.stats } : null };
     });
 
     app.get<{ Params: { uuid: string } }>('/api/minecraft/players/:uuid/stats', async (req) => {
@@ -718,7 +723,14 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
       // Alle 5 Minuten auf die Platte, und beim Beenden.
       if (++historyTicks % 5 === 0) await h.flush();
       await watchCrashes().catch(() => {});
+      // Einmal am Tag den Stand der Statistik merken (für die Aufsteiger der Woche).
+      const today = dayKey(new Date(now));
+      if (today !== statsDayDone) {
+        statsDayDone = today;
+        await recordStatsDay(badgeDir(), today, await readAllStats(dataDir(), await levelName())).catch(() => {});
+      }
     };
+    let statsDayDone = '';
     const historyMs = deps.historyTickMs ?? 60_000;
     if (historyMs > 0) {
       const historyTimer = setInterval(() => void sampleHistory().catch(() => {}), historyMs);

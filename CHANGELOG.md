@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Leaderboard upgrade
+
+- **Podium for the top 3** with the first place in the middle under a crown, the rest listed below
+- **Records**: the best player per category at a glance; a click opens that category
+- **Server totals**: players, play time, blocks, distance, mobs and deaths of everyone together
+- **"Du bist"**: pick yourself once per device, your row is highlighted and the page tells you your place
+- **Risers**: who gained most in the open category since a week ago. Mainframe keeps one snapshot of the stats per day (9 days, next to the server folder); until the first older snapshot exists the card says so
+- **Comparison**: two players side by side in every category, the better value in bold
+
 ### Polish
 
 - **Mouse back button** in the desktop app goes back one step, everywhere. Folders in the file manager, the open player and the tabs on Spieler and Bestenliste are now steps in the history (and in the address), so back leaves the folder or the player instead of the whole page
