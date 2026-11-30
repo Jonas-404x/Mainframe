@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixes
+
+- **No more `[Rcon: …]` lines in the chat**: Mainframe sets `broadcast-rcon-to-ops=false`, so admins no longer see every command Mainframe sends (for example the badge teams after each start). Takes effect with the next server start
+
 ### Leaderboard upgrade
 
 - **Podium for the top 3** with the first place in the middle under a crown, the rest listed below
