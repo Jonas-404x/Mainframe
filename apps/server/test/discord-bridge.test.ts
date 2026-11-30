@@ -142,6 +142,9 @@ describe('Discord bridge', () => {
     expect(webhook.send.mock.calls[1][0].avatarURL).toBe('https://mc-heads.net/avatar/a69f5d234bd04db8a416d50d6f82baa2/64');
     await bridge.postChat({ player: 'Player_Example', uuid: '../x', text: 'hi' });
     expect(webhook.send.mock.calls[2][0].avatarURL).toBe('https://mc-heads.net/avatar/Player_Example/64');
+    // Badge steht vor dem Namen, der Kopf bleibt der des Spielers.
+    await bridge.postChat({ player: 'Player_Example', badge: 'Admin', text: 'hi' });
+    expect(webhook.send.mock.calls[3][0]).toMatchObject({ username: '[Admin] Player_Example', avatarURL: 'https://mc-heads.net/avatar/Player_Example/64' });
   });
   it('uses the uuid for event heads', async () => {
     await bridge.start();

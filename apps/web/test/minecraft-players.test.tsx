@@ -162,3 +162,76 @@ describe('Spieler-Detail', () => {
     expect(screen.getByRole('button', { name: 'Bannen' })).toBeDisabled();
   });
 });
+
+describe('Badges', () => {
+  const ADMIN = { id: 'ab12cd34', label: 'Admin', color: 'c', bold: true, colorName: false };
+  function renderBadges(initial: { badges: typeof ADMIN[]; players: Record<string, { badge: string; name: string }> }) {
+    let state = initial;
+    const app: InstalledApp = { id: 'minecraft', name: 'Minecraft', state: 'running', error: null, webUiUrl: null, installedAt: '' };
+    const calls = mockApi({
+      'GET /api/minecraft/players': () => ({ json: players }),
+      'GET /api/minecraft/banned-ips': () => ({ json: [] }),
+      'GET /api/minecraft/badges': () => ({ json: state }),
+      'PUT /api/minecraft/badges': (b) => {
+        const list = (b as { badges: typeof ADMIN[] }).badges.map((x, i) => ({ colorName: false, bold: false, ...x, id: x.id ?? `new0000${i}` }));
+        state = { badges: list, players: state.players };
+        return { json: { ...state, applied: true } };
+      },
+      [`PUT /api/minecraft/players/${STEVE}/badge`]: (b) => {
+        const id = (b as { badge: string | null }).badge;
+        state = { ...state, players: id ? { [STEVE]: { badge: id, name: 'Steve' } } : {} };
+        return { json: { ...state, applied: false } };
+      },
+      [`GET /api/minecraft/players/${STEVE}/stats`]: () => ({ status: 404, json: {} }),
+      [`GET /api/minecraft/players/${STEVE}/vitals`]: () => ({ status: 404, json: {} }),
+      [`GET /api/minecraft/players/${STEVE}/chat`]: () => ({ json: [] }),
+    });
+    const ctx = { app, logEpoch: 0 } as unknown as MinecraftCtx;
+    render(<MinecraftContext.Provider value={ctx}><PlayersPage /></MinecraftContext.Provider>);
+    return calls;
+  }
+
+  it('legt ein Badge an und zeigt die Vorschau wie im Spiel', async () => {
+    const user = userEvent.setup();
+    const calls = renderBadges({ badges: [], players: {} });
+    await user.click(await screen.findByRole('tab', { name: /Badges/ }));
+    await user.click(await screen.findByRole('button', { name: 'Neues Badge' }));
+    const dialog = screen.getByRole('dialog', { name: 'Neues Badge' });
+    await user.type(within(dialog).getByLabelText('Name'), 'Mod"');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('ohne Anführungszeichen');
+    expect(within(dialog).getByRole('button', { name: 'Speichern' })).toBeDisabled();
+    await user.clear(within(dialog).getByLabelText('Name'));
+    await user.type(within(dialog).getByLabelText('Name'), 'Mod');
+    await user.click(within(dialog).getByRole('radio', { name: 'Gold' }));
+    expect(within(dialog).getByLabelText('Vorschau')).toHaveTextContent('[Mod] Steve');
+    await user.click(within(dialog).getByRole('button', { name: 'Speichern' }));
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ badges: [{ label: 'Mod', color: '6', bold: true, colorName: false }] });
+    expect(await screen.findByText('Gespeichert, im Spiel sofort sichtbar.')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Badges' })).toHaveTextContent('[Mod]');
+  });
+
+  it('gibt einem Spieler ein Badge und zeigt es in der Liste', async () => {
+    const user = userEvent.setup();
+    const calls = renderBadges({ badges: [ADMIN], players: {} });
+    await open(user, 'Steve');
+    await user.click(await screen.findByRole('button', { name: 'Badge' }));
+    await user.click(screen.getByRole('option', { name: 'Admin' }));
+    expect(calls.find((c) => c.path === `/api/minecraft/players/${STEVE}/badge`)?.body).toEqual({ badge: ADMIN.id });
+    expect(await screen.findByText('Gespeichert. Im Spiel erscheint es beim nächsten Start.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Alle Spieler/ }));
+    expect(await screen.findByRole('button', { name: 'Steve öffnen' })).toHaveTextContent('[Admin]');
+  });
+
+  it('fragt vor dem Löschen und sagt, wie viele es verlieren', async () => {
+    const user = userEvent.setup();
+    const calls = renderBadges({ badges: [ADMIN], players: { [STEVE]: { badge: ADMIN.id, name: 'Steve' } } });
+    await user.click(await screen.findByRole('tab', { name: /Badges/ }));
+    await user.click(await screen.findByRole('button', { name: 'Admin bearbeiten' }));
+    await user.click(screen.getByRole('button', { name: 'Löschen' }));
+    expect(screen.getByRole('dialog', { name: '„Admin“ löschen?' })).toHaveTextContent('Ein Spieler verliert dieses Badge.');
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Löschen' }));
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ badges: [] });
+    expect(await screen.findByText('„Admin“ ist gelöscht.')).toBeInTheDocument();
+  });
+});

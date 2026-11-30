@@ -15,7 +15,7 @@ export interface DiscordBridge {
   start(): Promise<void>;
   stop(): Promise<void>;
   setStatus(s: DiscordStatus): Promise<void>;
-  postChat(m: { player: string; uuid?: string; text: string }): Promise<void>;
+  postChat(m: { player: string; uuid?: string; text: string; /** Badge-Text wie Admin, steht als [Admin] vor dem Namen. */ badge?: string }): Promise<void>;
   postEvent(e: { kind: 'join' | 'leave' | 'death' | 'advancement' | 'start' | 'stop';
     player?: string; uuid?: string; text: string }): Promise<void>;
   /** Info-Karten je Kanal. Bearbeitet nur, wenn sich etwas geändert hat. */
@@ -385,7 +385,7 @@ export function createDiscordBridge(
         if (!snapshot.text.trim()) return;
         try {
           await webhook.send({
-            content: shorten(snapshot.text), username: shorten(line(snapshot.player).trim() || 'Player', 80),
+            content: shorten(snapshot.text), username: shorten(`${snapshot.badge ? `[${line(snapshot.badge).trim()}] ` : ''}${line(snapshot.player).trim() || 'Player'}`, 80),
             avatarURL: headUrl(snapshot.player, snapshot.uuid),
             allowedMentions: mentions(),
           });

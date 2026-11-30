@@ -1,7 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { centerMotd, isCentered, MOTD_WIDTH, motdLineWidth, uncenterMotd } from '../src/components/minecraft/motd.tsx';
+import { MOTD_CENTER_WIDTH } from '@mainframe/shared';
+import { centerMotd, isCentered, motdLineWidth, uncenterMotd } from '../src/components/minecraft/motd.tsx';
 import { MinecraftContext, type MinecraftCtx } from '../src/pages/minecraft/context.ts';
 import { AppearancePage } from '../src/pages/minecraft/AppearancePage.tsx';
 import { mockApi } from './mock-api.ts';
@@ -22,9 +23,9 @@ describe('MOTD zentrieren', () => {
     const out = centerMotd(`§6Hallo${NL}§eHi`);
     const [a, b] = out.split(NL);
     const pad = (l: string) => l.replace(/^§r/, '').length - l.replace(/^§r/, '').trimStart().length;
-    // Hallo ist 24 Pixel breit: (270 - 24) / 2 / 4 = 30,75, also 31 Leerzeichen
-    expect(pad(a!)).toBe(Math.round((MOTD_WIDTH - motdLineWidth('Hallo')) / 8));
-    expect(pad(a!)).toBe(31);
+    // Hallo ist 24 Pixel breit: (256 - 24) / 2 / 4 = 29 Leerzeichen
+    expect(pad(a!)).toBe(Math.round((MOTD_CENTER_WIDTH - motdLineWidth('Hallo')) / 8));
+    expect(pad(a!)).toBe(29);
     expect(pad(b!)).toBeGreaterThan(pad(a!));
     expect(isCentered(out)).toBe(true);
     expect(isCentered('§6Hallo')).toBe(false);
@@ -37,8 +38,8 @@ describe('MOTD zentrieren', () => {
     const out = centerMotd(`§6§lAB${NL}§eAB`);
     const [a, b] = out.split(NL);
     expect(a!.startsWith('§r ')).toBe(true);
-    // Zeile 2: AB beginnt fett (14 px), Leerzeichen sind fett (5 px): (270 - 14) / 2 / 5 = 25,6
-    expect(b!.length - b!.trimStart().length).toBe(26);
+    // Zeile 2: AB beginnt fett (14 px), Leerzeichen sind fett (5 px): (256 - 14) / 2 / 5 = 24,2
+    expect(b!.length - b!.trimStart().length).toBe(24);
     expect(isCentered(out)).toBe(true);
     expect(uncenterMotd(out)).toBe(`§6§lAB${NL}§eAB`);
   });
@@ -68,7 +69,7 @@ describe('Aussehen: Ausrichtung', () => {
     await user.click(screen.getByRole('button', { name: 'Speichern' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
     const body = calls.find((c) => c.method === 'PUT')!.body as { motd: string };
-    expect(body.motd).toBe('§r' + ' '.repeat(31) + '§6Hallo');
+    expect(body.motd).toBe('§r' + ' '.repeat(29) + '§6Hallo');
   });
 
   it('erkennt eine zentrierte Beschreibung und zeigt sie ohne Leerzeichen im Editor', async () => {

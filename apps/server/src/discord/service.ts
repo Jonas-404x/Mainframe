@@ -2,6 +2,7 @@ import path from 'node:path';
 import type { AppEngine } from '../apps/engine.ts';
 import { readRegular } from '../minecraft/files.ts';
 import { MINECRAFT_ID } from '../minecraft/logic.ts';
+import { badgeFor, readBadges } from '../minecraft/badges.ts';
 import { parseList, parseProperties } from '../minecraft/props.ts';
 import { isPlayerName, listPlayers, parseListUuids, parsePlayerFile, readAllStats, readStats, safeLevelName } from '../minecraft/players.ts';
 import { createDiscordBridge, type DiscordBridge, type DiscordConfig } from './bridge.ts';
@@ -130,8 +131,12 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
     if (e.type === 'leave') online.delete(e.player);
     if (e.type === 'join' || e.type === 'leave' || e.type === 'stop') void serial(pushStatus).catch(() => log('Discord: Status ging nicht'));
     if (!deps.config.get().events[TOGGLE[e.type]]) return;
-    if (e.type === 'chat') post(b, e.player, (uuid) => b.postChat({ player: e.player, text: e.text, ...withUuid(uuid) }));
-    else if (e.type === 'death') post(b, e.player, (uuid) => b.postEvent({ kind: 'death', player: e.player, text: e.text, ...withUuid(uuid) }));
+    if (e.type === 'chat') {
+      post(b, e.player, async (uuid) => {
+        const badge = badgeFor(await readBadges(path.dirname(dataDir())), uuid)?.label;
+        await b.postChat({ player: e.player, text: e.text, ...withUuid(uuid), ...(badge ? { badge } : {}) });
+      });
+    } else if (e.type === 'death') post(b, e.player, (uuid) => b.postEvent({ kind: 'death', player: e.player, text: e.text, ...withUuid(uuid) }));
     else {
       const player = 'player' in e ? e.player : undefined;
       const text = EVENT_TEXT[e.type](e);
