@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Polish
+
+- **Mouse back button** in the desktop app goes back one step, everywhere. Folders in the file manager, the open player and the tabs on Spieler and Bestenliste are now steps in the history (and in the address), so back leaves the folder or the player instead of the whole page
+- **Discord cards in new channels**: a channel created, renamed or deleted while Mainframe runs is picked up within a few seconds, so a new `🏆𝗕𝗘𝗦𝗧𝗘𝗡𝗟𝗜𝗦𝗧𝗘` channel gets its card without a restart
+- The Befehle card writes placeholders as `<Name>`
+- **Chat messages look nicer**: a gold bar, the start up to `:` or `!` in bold gold, and links underlined and clickable (Discord links in Discord blue). The Zeitpläne page shows a preview of how each message looks in the game
+- Discord status says "Läuft seit einer Stunde" instead of "vor einer Stunde"
+
 ### Crash explanations
 
 - **Mainframe explains Minecraft crashes in plain German** at the top of the Minecraft tab: what happened, who is to blame and what helps. It reads the newest crash report of the last 24 hours, and the log when the server does not start

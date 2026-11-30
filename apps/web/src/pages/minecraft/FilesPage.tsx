@@ -4,6 +4,7 @@ import type { MinecraftFileEntry } from '@mainframe/shared';
 import { api, ApiErrorException, errorText, uploadFile } from '../../api/client.ts';
 import { Dialog } from '../../components/Dialog.tsx';
 import { dateTime, size } from '../../format.ts';
+import { useUrlState } from '../../api/useUrlState.ts';
 
 /** Kleine Dateien in B/kB, sonst wie überall. */
 const fileSize = (b: number) => (b < 1000 ? `${b} B` : b < 1_000_000 ? `${Math.round(b / 100) / 10} kB`.replace('.', ',') : size(b));
@@ -14,8 +15,8 @@ const TEXT_EXT = /\.(properties|json|json5|txt|ya?ml|toml|cfg|conf|ini|log|mcmet
 type Ask = { kind: 'mkdir' } | { kind: 'rename'; entry: MinecraftFileEntry } | { kind: 'delete'; entry: MinecraftFileEntry };
 
 export function FilesPage() {
-  // ?pfad=crash-reports öffnet gleich diesen Ordner (Link aus der Absturz-Meldung).
-  const [dir, setDir] = useState(() => new URLSearchParams(window.location.search).get('pfad')?.replace(/^\/+|\/+$/g, '') ?? '');
+  // Der Ordner steht in der Adresse (?pfad=…): Zurück führt in den Ordner davor.
+  const [dir, setDir] = useUrlState<string>('pfad', '', (v) => !/^\/|\/$|(^|\/)\.\.?(\/|$)/.test(v));
   const [entries, setEntries] = useState<MinecraftFileEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);

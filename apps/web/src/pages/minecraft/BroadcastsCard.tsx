@@ -1,6 +1,6 @@
 import { MessageSquareText, Plus, Send, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
-import type { MinecraftBroadcast } from '@mainframe/shared';
+import { broadcastParts, type MinecraftBroadcast } from '@mainframe/shared';
 import { api, errorText } from '../../api/client.ts';
 import { Select } from '../../components/Select.tsx';
 import { Switch } from '../settings/Row.tsx';
@@ -92,6 +92,7 @@ export function BroadcastsCard() {
                   onChange={(e) => edit(b.id, { text: e.target.value })}
                 />
               </label>
+              {b.text.trim() && <ChatPreview text={b.text.trim()} />}
               <div className="mc-bc-controls">
               <Select ariaLabel={`Wie oft Nachricht ${i + 1}`} value={String(b.everyMin)} options={EVERY} onChange={(v) => edit(b.id, { everyMin: Number(v) })} />
               <Switch label={`Nachricht ${i + 1} an`} checked={b.enabled} onChange={(on) => edit(b.id, { enabled: on })} />
@@ -113,5 +114,16 @@ export function BroadcastsCard() {
         <button type="submit" className="button button-primary" disabled={busy || !dirty || !valid}>{busy ? '…' : 'Speichern'}</button>
       </div>
     </form>
+  );
+}
+
+/** So sieht die Nachricht im Spiel aus. */
+function ChatPreview({ text }: { text: string }) {
+  return (
+    <p className="mc-chat-preview" aria-label="Vorschau im Spiel">
+      {broadcastParts(text).map((p, i) => (
+        <span key={i} style={{ color: p.color, fontWeight: p.bold ? 700 : undefined, textDecoration: p.url ? 'underline' : undefined }}>{p.text}</span>
+      ))}
+    </p>
   );
 }

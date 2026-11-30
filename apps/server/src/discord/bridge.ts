@@ -1,7 +1,7 @@
 import { Client, ChannelType, Events, GatewayIntentBits, MessageFlags } from 'discord.js';
 import type { Guild, Interaction, Message, TextChannel, Webhook } from 'discord.js';
 import { createHash } from 'node:crypto';
-import { eventEmbed, headUrl, ICON_NAME, statusEmbed, type StatusView } from './embeds.ts';
+import { eventEmbed, headUrl, ICON_NAME, statusEmbed, uptimeText, type StatusView } from './embeds.ts';
 import { COMMAND_DEFS, errorEmbed, INFO_FOOTER, infoFooter, type Channel, type CommandCall, type Embed, type InfoCard } from './commands.ts';
 
 export interface DiscordConfig {
@@ -87,7 +87,8 @@ export function createDiscordBridge(
   let sentKey = '';
   let sentIcon: string | null = null;
   const iconHash = () => (latest.icon ? createHash('sha1').update(latest.icon).digest('hex') : null);
-  const statusKey = () => JSON.stringify({ ...latest, icon: iconHash() });
+  // Mit der gerundeten Laufzeit: ändert sie sich, wird die Nachricht beim nächsten Takt bearbeitet.
+  const statusKey = () => JSON.stringify({ ...latest, icon: iconHash(), up: latest.startedAt ? uptimeText(Date.now() - latest.startedAt) : null });
   const avatar = () => {
     try { return client?.user?.displayAvatarURL?.({ size: 64, extension: 'png' }); } catch { return undefined; }
   };
@@ -138,6 +139,27 @@ export function createDiscordBridge(
         text: shorten(m.content),
       });
     } catch { log('Discord chat callback failed.'); }
+  };
+  async function loadChannels(c: Client) {
+    if (!guild) return;
+    try {
+      const all = await guild.channels.fetch();
+      channelList = [...all.values()]
+        .filter((ch): ch is TextChannel => ch?.type === ChannelType.GuildText && !!c.user && !!ch.permissionsFor(c.user)?.has('ViewChannel'))
+        .sort((a, b) => a.rawPosition - b.rawPosition)
+        .map((ch) => ({ id: ch.id, name: ch.name }));
+    } catch {
+      channelList = null;
+    }
+  }
+  let channelTimer: ReturnType<typeof setTimeout> | undefined;
+  // Mehrere Änderungen auf einmal (Kategorie verschoben) nur einmal laden.
+  const channelsChanged = (ch: object | null) => {
+    if (!active || !client || !ch || !('guildId' in ch) || ch.guildId !== settings.guildId) return;
+    clearTimeout(channelTimer);
+    const c = client;
+    channelTimer = setTimeout(() => void loadChannels(c).catch(() => {}), 2000);
+    channelTimer.unref?.();
   };
   // Slash-Befehle: zuerst „denkt nach …“ (Discord gibt nur 3 Sekunden), dann die Antwort. Jeder Fehler endet in einer Antwort.
   const interact = (i: Interaction) => {
@@ -275,6 +297,10 @@ export function createDiscordBridge(
     if (previous) {
       previous.off(Events.MessageCreate, receive);
       previous.off(Events.InteractionCreate, interact);
+      previous.off(Events.ChannelCreate, channelsChanged);
+      previous.off(Events.ChannelUpdate, channelsChanged);
+      previous.off(Events.ChannelDelete, channelsChanged);
+      clearTimeout(channelTimer);
       try { await previous.destroy(); } finally { previous.removeAllListeners(); }
     }
   }
@@ -299,15 +325,7 @@ export function createDiscordBridge(
         clearTimeout(readyTimer);
         guild = await next.guilds.fetch(settings.guildId);
         // Kanalliste für die Info-Karten; geht das nicht, bleiben nur die fest eingestellten Kanäle.
-        try {
-          const all = await guild.channels.fetch();
-          channelList = [...all.values()]
-            .filter((c): c is TextChannel => c?.type === ChannelType.GuildText && !!next.user && !!c.permissionsFor(next.user)?.has('ViewChannel'))
-            .sort((a, b) => a.rawPosition - b.rawPosition)
-            .map((c) => ({ id: c.id, name: c.name }));
-        } catch {
-          channelList = null;
-        }
+        await loadChannels(next);
         const [statusChannel, chatChannel] = await Promise.all([
           guild.channels.fetch(settings.statusChannelId), guild.channels.fetch(settings.chatChannelId),
         ]);
@@ -350,6 +368,10 @@ export function createDiscordBridge(
         sentKey = '';
         next.on(Events.MessageCreate, receive);
         next.on(Events.InteractionCreate, interact);
+        // Neuer, umbenannter oder gelöschter Kanal: Liste neu laden, beim nächsten Takt kommen die Karten.
+        next.on(Events.ChannelCreate, channelsChanged);
+        next.on(Events.ChannelUpdate, channelsChanged);
+        next.on(Events.ChannelDelete, channelsChanged);
         // Befehle pro Server anmelden: sofort sichtbar. Geht es nicht (Bot ohne „applications.commands“), läuft der Rest trotzdem.
         try {
           await guild.commands.set(COMMAND_DEFS);

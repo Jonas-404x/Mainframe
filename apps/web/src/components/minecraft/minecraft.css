@@ -1576,3 +1576,14 @@ a.mc-nav-item:active {
 .mc-crash-close {
   flex: none;
 }
+.mc-chat-preview {
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-s);
+  background: rgb(0 0 0 / 0.45);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  text-shadow: 1px 1px 0 rgb(0 0 0 / 0.6);
+  overflow-wrap: anywhere;
+}

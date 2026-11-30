@@ -29,3 +29,19 @@ describe('Bestenliste-Karte', () => {
     expect(card?.embed.footer?.text).toContain('bestenliste');
   });
 });
+
+describe('Laufzeit im Status', () => {
+  it('sagt „seit einer Stunde“ statt „vor einer Stunde“, grob gerundet', async () => {
+    const { uptimeText, statusEmbed } = await import('../src/discord/embeds.ts');
+    const min = 60_000;
+    expect(uptimeText(2 * min)).toBe('kurzem');
+    expect(uptimeText(27 * min)).toBe('25 Minuten');
+    expect(uptimeText(61 * min)).toBe('einer Stunde');
+    expect(uptimeText(5 * 60 * min)).toBe('5 Stunden');
+    expect(uptimeText(25 * 60 * min)).toBe('einem Tag');
+    expect(uptimeText(50 * 60 * min)).toBe('2 Tagen');
+    const now = Date.parse('2026-11-30T12:00:00Z');
+    const e = statusEmbed({ online: true, players: 1, max: 20, names: ['A'], startedAt: now - 70 * min }, undefined, now);
+    expect(e.fields?.find((f: { name: string }) => f.name.includes('Läuft seit'))?.value).toBe('einer Stunde');
+  });
+});
