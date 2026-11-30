@@ -8,9 +8,10 @@ import { isPlayerName, listPlayers, parseListUuids, parsePlayerFile, readAllStat
 import { createDiscordBridge, type DiscordBridge, type DiscordConfig } from './bridge.ts';
 import {
   addressEmbed, errorEmbed, helpEmbed, infoCards, isTopCategory, onlineEmbed, playtimeEmbed, resolveCardChannels, statsEmbed, topEmbed, versionEmbed,
-  startEmbed, type Channel, type CommandCall, type Embed, type ServerFacts, type StartResult,
+  joinDmEmbed, startEmbed, watchEmbed, type Channel, type CommandCall, type Embed, type ServerFacts, type StartResult,
 } from './commands.ts';
 import { discordTellraw, motdToAnsi, parseMcLine, type McEvent } from './mclog.ts';
+import { shouldNotify, toggleWatch, watchersOf, watchesOf } from './watch.ts';
 import type { CardKey, DiscordConfigStore, DiscordEvents } from './settings.ts';
 
 export type DiscordState = 'off' | 'incomplete' | 'starting' | 'connected' | 'error';
@@ -123,6 +124,28 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
   };
   const withUuid = (uuid: string | undefined) => (uuid ? { uuid } : {});
 
+  const notified = new Map<string, number>();
+  async function notifyWatchers(b: DiscordBridge, player: string, uuid: string | undefined) {
+    if (!b.dm) return;
+    const ids = await watchersOf(path.dirname(dataDir()), player).catch(() => []);
+    if (!ids.length) return;
+    const embed = joinDmEmbed(player, uuid, deps.config.get().serverName);
+    for (const id of ids) {
+      if (!shouldNotify(notified, id, player, Date.now())) continue;
+      if (!(await b.dm(id, embed).catch(() => false))) log('Discord: Direktnachricht ging nicht (DMs aus?)');
+    }
+  }
+  async function watchAnswer(c: CommandCall): Promise<Embed> {
+    if (!c.userId) return errorEmbed('Das ging gerade nicht. Versuch es gleich nochmal.');
+    const dir = path.dirname(dataDir());
+    const name = c.options.spieler?.trim() ?? '';
+    if (!name) return watchEmbed({ kind: 'list', players: await watchesOf(dir, c.userId) });
+    if (!isPlayerName(name)) return errorEmbed('Das ist kein Minecraft-Name. Erlaubt sind Buchstaben, Ziffern und _ (bis 16 Zeichen).');
+    // Den Namen so schreiben, wie der Server ihn kennt, wenn es ihn schon gibt.
+    const known = (await listPlayers(dataDir(), await level(), null).catch(() => [])).find((p) => p.name.toLowerCase() === name.toLowerCase())?.name ?? name;
+    return watchEmbed({ kind: await toggleWatch(dir, c.userId, known), player: known });
+  }
+
   const onLine = (line: string) => {
     const e = parseMcLine(line, online);
     const b = bridge;
@@ -132,6 +155,8 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
     if (e.type === 'join' || e.type === 'leave' || e.type === 'stop') void serial(pushStatus).catch(() => log('Discord: Status ging nicht'));
     // Die Statistik schreibt der Server erst kurz nach dem Verlassen: Bestenliste danach nochmal.
     if (e.type === 'leave') setTimeout(() => void serial(pushStatus).catch(() => {}), 15_000).unref?.();
+    // Bescheid sagen kommt immer, auch wenn Beitritte im Kanal ausgeschaltet sind.
+    if (e.type === 'join') post(b, e.player, (uuid) => notifyWatchers(b, e.player, uuid));
     if (!deps.config.get().events[TOGGLE[e.type]]) return;
     if (e.type === 'chat') {
       post(b, e.player, async (uuid) => {
@@ -254,6 +279,8 @@ export function createDiscordService(deps: DiscordServiceDeps): DiscordService {
         const cat = isTopCategory(c.options.was) ? c.options.was : 'spielzeit';
         return topEmbed(cat, await readAllStats(dataDir(), await level()));
       }
+      case 'bescheid':
+        return watchAnswer(c);
       case 'adresse':
         return addressEmbed(await facts());
       case 'start':

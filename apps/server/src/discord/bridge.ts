@@ -1,4 +1,4 @@
-import { Client, ChannelType, Events, GatewayIntentBits } from 'discord.js';
+import { Client, ChannelType, Events, GatewayIntentBits, MessageFlags } from 'discord.js';
 import type { Guild, Interaction, Message, TextChannel, Webhook } from 'discord.js';
 import { createHash } from 'node:crypto';
 import { eventEmbed, headUrl, ICON_NAME, statusEmbed, type StatusView } from './embeds.ts';
@@ -24,6 +24,8 @@ export interface DiscordBridge {
   notes(): string[];
   /** Textkanäle des Servers, die der Bot sehen kann (für die Auswahl der Info-Karten). null = noch nicht bekannt. */
   channels(): Channel[] | null;
+  /** Direktnachricht an ein Mitglied des Servers. false, wenn es nicht ging (DMs aus, nicht mehr im Server). */
+  dm?(userId: string, embed: Embed): Promise<boolean>;
 }
 
 export interface DiscordHooks {
@@ -155,7 +157,8 @@ export function createDiscordBridge(
     }
     if (!i.isChatInputCommand()) return;
     void (async () => {
-      try { await i.deferReply(); } catch { return; }
+      // /bescheid ist privat: nur der, der fragt, sieht die Antwort.
+      try { await i.deferReply(i.commandName === 'bescheid' ? { flags: MessageFlags.Ephemeral } : undefined); } catch { return; }
       let embed: Embed;
       try {
         if (i.commandName === 'status') {
@@ -163,7 +166,7 @@ export function createDiscordBridge(
         } else {
           const options: Record<string, string | undefined> = {};
           for (const o of i.options.data) if (typeof o.value === 'string') options[o.name] = shorten(line(o.value), 100);
-          embed = (await hooks.onCommand?.({ name: i.commandName, options, user: i.user?.username ? shorten(line(i.user.username), 40) : undefined })) ?? errorEmbed('Diesen Befehl kenne ich nicht.');
+          embed = (await hooks.onCommand?.({ name: i.commandName, options, user: i.user?.username ? shorten(line(i.user.username), 40) : undefined, ...(i.user?.id ? { userId: i.user.id } : {}) })) ?? errorEmbed('Diesen Befehl kenne ich nicht.');
         }
       } catch {
         embed = errorEmbed('Das ging gerade nicht. Versuch es gleich nochmal.');
@@ -398,6 +401,17 @@ export function createDiscordBridge(
     },
     notes: () => (active ? [...(commandNote ? [commandNote] : []), ...cardNotes] : []),
     channels: () => (active && channelList ? channelList.map((c) => ({ ...c })) : null),
+    async dm(userId, embed) {
+      if (!active || !client || !guild || !/^\d{15,22}$/.test(userId)) return false;
+      try {
+        // Nur Mitglieder dieses Servers: wer ihn verlassen hat, bekommt nichts mehr.
+        const member = await guild.members.fetch(userId);
+        await member.send({ embeds: [embed], allowedMentions: mentions() });
+        return true;
+      } catch {
+        return false;
+      }
+    },
     postEvent: e => {
       const snapshot = { ...e };
       return queue(async () => {
