@@ -1,7 +1,7 @@
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import Fastify, { type FastifyInstance } from 'fastify';
-import type { ApiError, SystemStats } from '@mainframe/shared';
+import type { ApiError, ServiceStatus, SystemStats } from '@mainframe/shared';
 import { registerAuthGuard } from './auth/plugin.ts';
 import { registerAuthRoutes } from './auth/routes.ts';
 import type { Config } from './config.ts';
@@ -55,6 +55,8 @@ declare module 'fastify' {
     prefs: PrefsStore;
     events: EventLog;
     insights: Insights;
+    /** Werte des Heimservers für Plugins (z. B. Discord-Kanäle). */
+    mainframeSystem?: { stats: () => Promise<SystemStats>; services: () => Promise<ServiceStatus[]> };
   }
 }
 
@@ -218,6 +220,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const insights = createInsights({ db: deps.db, store: insightsStore, sources: statusSources, engine: deps.engine, ai, config: aiConfig, push: pushStatus, intervalMs: deps.insightsIntervalMs ?? 30_000, incidentOpenAfterMs: deps.incidentOpenAfterMs });
   onUserAction = insights.userAction;
   app.decorate('insights', insights);
+  app.decorate('mainframeSystem', { stats: recentStats, services: services.list });
   // Beim Öffnen gleich einmal nachsehen, statt bis zum nächsten Takt zu warten.
   if ((deps.insightsIntervalMs ?? 30_000) > 0) hub.onFirstClient(() => void insights.tick().catch(() => {}));
   app.addHook('onClose', async () => insights.stop());
