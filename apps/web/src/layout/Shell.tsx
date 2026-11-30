@@ -3,6 +3,7 @@ import { useEffect, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { CommandPalette, openCommandPalette } from '../components/CommandPalette.tsx';
 import { ConnectionBanner } from '../components/ConnectionBanner.tsx';
+import { LinoDock } from '../components/Lino.tsx';
 import { Navigation } from './Navigation.tsx';
 import { useRipple } from './ripple.ts';
 
@@ -46,6 +47,7 @@ export function Shell({ children, header }: { children: ReactNode; header?: Reac
         <main className={WIDE.has(section(location.pathname)) ? 'content content-wide page-enter' : 'content page-enter'} key={section(location.pathname)}>
           {children}
         </main>
+        <LinoDock />
       </div>
       <CommandPalette />
     </div>

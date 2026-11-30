@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Lino on every page
+
+- Lino now sits on every page, right on the background without a card. With lots of empty space under the content he sits in the middle of it and waddles around from time to time; on full pages he sits in the free margin at the bottom right, and where there is no free space he stays away
+- On the overview he says his own lines instead of repeating the status headline
+- The Mainframe name in the sidebar, the status headline and Lino's speech bubble use the Mainframe font (the terminal look of the `>m_` logo)
+
 ### Lino, the Mainframe mascot
 
 - **Lino**, a pixel penguin, sits on the overview and shows with his mood how the server is doing: happy when everything runs, stressed on warnings, sad on a problem, angry when several things break or an app keeps crashing

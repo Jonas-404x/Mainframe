@@ -2407,15 +2407,46 @@ select.input {
   white-space: nowrap;
 }
 
-/* Lino, das Maskottchen auf der Übersicht */
-.lino {
+/* Lino, das Maskottchen: ohne Rahmen auf dem normalen Hintergrund */
+.shell-main {
   display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  flex-wrap: wrap;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+.shell-main > * {
+  flex: none;
+}
+/* In der Spalte würde margin: auto den Inhalt sonst schmal machen. */
+.shell-main > main {
+  width: 100%;
+}
+.shell-main > .lino-area {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+}
+.lino[hidden] {
+  display: none;
+}
+.lino-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+.lino-side {
+  position: fixed;
+  right: var(--space-5);
+  bottom: var(--space-5);
+  z-index: 5;
+}
+.lino-walker {
+  position: relative;
+  transition-property: transform;
+  transition-timing-function: linear;
 }
 .lino-figure {
-  flex: none;
+  display: block;
   padding: 0;
   border: 0;
   background: none;
@@ -2428,42 +2459,62 @@ select.input {
   outline-offset: 4px;
 }
 .lino-figure canvas {
+  display: block;
   width: 360px;
-  max-width: 100%;
-  height: auto;
+  height: 240px;
   image-rendering: pixelated;
 }
+.lino-side .lino-figure canvas {
+  width: 240px;
+  height: 160px;
+}
 .lino-bubble {
-  position: relative;
-  flex: 1 1 220px;
-  max-width: 420px;
+  position: absolute;
+  width: max-content;
+  max-width: 260px;
   margin: 0;
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--separator);
   border-radius: var(--radius-l);
   background: var(--surface-raised);
   color: var(--text);
-  font-size: var(--text-body);
+  font-family: var(--font-brand);
+  font-size: var(--text-small);
   line-height: 1.45;
 }
-/* Kleine Spitze zu Lino hin */
-.lino-bubble::before {
-  content: '';
-  position: absolute;
-  left: -7px;
-  top: 50%;
-  width: 12px;
-  height: 12px;
-  border-left: 1px solid var(--separator);
-  border-bottom: 1px solid var(--separator);
-  background: var(--surface-raised);
-  transform: translateY(-50%) rotate(45deg);
+/* Mittig: Blase rechts neben dem Kopf, Lino selbst bleibt genau in der Mitte. */
+.lino-center .lino-bubble {
+  left: calc(100% - 40px);
+  top: 18px;
 }
-@media (max-width: 560px) {
-  .lino {
-    justify-content: center;
+/* Am Rand: Blase über ihm. */
+.lino-side .lino-bubble {
+  right: 8px;
+  bottom: calc(100% - 4px);
+}
+@media (max-width: 767px) {
+  .lino-side {
+    bottom: calc(80px + env(safe-area-inset-bottom));
   }
-  .lino-bubble::before {
-    display: none;
+  .lino-figure canvas {
+    width: 240px;
+    height: 160px;
   }
+  .lino-center .lino-bubble {
+    left: 50%;
+    top: auto;
+    bottom: calc(100% - 8px);
+    transform: translateX(-50%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lino-walker {
+    transition: none;
+  }
+}
+
+/* Mainframe-Schrift (wie das >m_ im Logo) */
+.nav-brand span,
+.status-summary {
+  font-family: var(--font-brand);
 }
