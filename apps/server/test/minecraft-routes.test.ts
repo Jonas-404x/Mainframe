@@ -718,6 +718,25 @@ describe('Minecraft Backups', () => {
     expect(list.schedules).toEqual({ backup: { enabled: true, time: '04:00', keep: 3 }, restart: { enabled: false, time: '05:00' } });
   });
 
+  it('erklärt den letzten Absturz und lässt ihn ausblenden', async () => {
+    const { app, cookie } = await setup();
+    const write = (rel: string, data: string) => {
+      const f = path.join(dataRoot, 'apps', 'minecraft', 'data', rel);
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, data);
+    };
+    const get = async () => (await app.inject({ method: 'GET', url: '/api/minecraft/crash', headers: { cookie } })).json().crash;
+    expect(await get()).toBeNull();
+    write('crash-reports/crash-2026-11-28_19.12.19-server.txt', 'Description: Watching Server\nSuggested: x\n');
+    write('crash-reports/notiz.txt', 'egal');
+    const c = await get();
+    expect(c).toMatchObject({ id: 'crash-2026-11-28_19.12.19-server.txt', title: 'Der Server hing zu lange', source: 'crash-report', file: 'crash-reports/crash-2026-11-28_19.12.19-server.txt', recent: 1 });
+    const dismiss = (id: unknown) => app.inject({ method: 'POST', url: '/api/minecraft/crash/dismiss', headers: { cookie }, payload: { id } });
+    expect((await dismiss('../../etc/passwd')).statusCode).toBe(400);
+    expect((await dismiss(c.id)).statusCode).toBe(200);
+    expect(await get()).toBeNull();
+  });
+
   it('misst den Verlauf: Spieler, TPS und RAM', async () => {
     const { app, cookie, compose } = await setup({ deps: { historyTickMs: 20 } });
     compose.execFn = (args) => (args[1] === 'list' ? 'There are 2 of a max of 20 players online: Steve, Alex' : args[1] === 'tick query' ? 'Target tick rate: 20.0 per second. Average time per tick: 25.0ms' : 'ok');

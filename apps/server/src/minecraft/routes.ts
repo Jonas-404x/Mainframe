@@ -11,19 +11,20 @@ import { assertRealDir, atomicWrite, readInside, readRegular } from './files.ts'
 import { GAME_RULES, isPng64, parseGameRule, parseList, parseProperties, parseTps, updateProperties, validateGameRule, validateProperties, EDITABLE_PROPERTIES } from './props.ts';
 import { archiveWorld, chownTree, freeWorldName, listWorlds, WORLD_NAME, worldLabel } from './worlds.ts';
 import { DEFAULT_WORLD_LIMITS, extractWorld, WorldZipError } from './world-zip.ts';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { Transform, type Readable } from 'node:stream';
 import { actionCommands, commandFailed, createSkinCache, isPlayerName, isUuid, listPlayers, OFFLINE_ACTIONS, readAllStats, parseListUuids, PLAYER_ACTIONS, playerDir, readStats, safeLevelName } from './players.ts';
 import { isIp, liveVitals, readBannedIps, readChat } from './player-info.ts';
 import { playerVitals, readNbt } from './nbt.ts';
-import type { MinecraftHistory, MinecraftLeaderboardEntry, MinecraftBackup, MinecraftBackups, MinecraftBadges, MinecraftBannedIp, MinecraftChatLine, MinecraftPlayerAction, MinecraftPlayers, MinecraftPlayerVitals } from '@mainframe/shared';
+import type { MinecraftCrash, MinecraftHistory, MinecraftLeaderboardEntry, MinecraftBackup, MinecraftBackups, MinecraftBadges, MinecraftBannedIp, MinecraftChatLine, MinecraftPlayerAction, MinecraftPlayers, MinecraftPlayerVitals } from '@mainframe/shared';
 import { USER_AGENT } from './logic.ts';
 import { assignBadge, parseTeamList, readBadges, saveBadgeList, teamCommands } from './badges.ts';
 import { backupDir, backupName, backupSlug, collectFiles, listBackups, parseBackupName, removeBackup, rotateBackups, worldFolders, writeBackupZip, type BackupPlace } from './backups.ts';
 import { listDir, makeDir, MAX_FILE_UPLOAD, openForDownload, readText, removeEntry, renameEntry, splitPath, uploadFile, writeText } from './file-browser.ts';
 import { isDue, markRun, readSchedules, saveSchedules, WINDOW_MIN } from './schedules.ts';
+import { explainCrashReport, explainStartLog, listCrashReports, readCapped } from './crash.ts';
 import { loadHistory, HISTORY_KEEP_MS, type History } from './history.ts';
 import { broadcastCommand, MAX_BROADCAST_TEXT, nextBroadcast, readBroadcasts, saveBroadcasts } from './broadcasts.ts';
 
@@ -716,6 +717,7 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
       }
       // Alle 5 Minuten auf die Platte, und beim Beenden.
       if (++historyTicks % 5 === 0) await h.flush();
+      await watchCrashes().catch(() => {});
     };
     const historyMs = deps.historyTickMs ?? 60_000;
     if (historyMs > 0) {
@@ -726,6 +728,63 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
         if (history) await (await history).flush();
       });
     }
+
+    // Abstürze: der neueste Bericht der letzten 24 Stunden, oder ein Fehler beim Starten aus dem Log.
+    const DAY = 24 * 3600_000;
+    const seenFile = () => path.join(badgeDir(), 'mainframe-crash-seen.json');
+    const readSeen = async () => {
+      try { const id = (JSON.parse(await fs.readFile(seenFile(), 'utf8')) as { id?: unknown }).id; return typeof id === 'string' ? id : null; } catch { return null; }
+    };
+    const reportsOf = async () => {
+      const base = dataDir();
+      // Kein Link als crash-reports-Ordner: sonst läse Mainframe Dateien außerhalb.
+      const st = await fs.lstat(path.join(base, 'crash-reports')).catch(() => null);
+      return st?.isDirectory() ? listCrashReports(base) : [];
+    };
+    const currentCrash = async (): Promise<MinecraftCrash | null> => {
+      const me = await installedApp();
+      const base = dataDir();
+      const now = Date.now();
+      const reports = (await reportsOf()).filter((r) => now - r.mtime < DAY);
+      const seen = await readSeen();
+      if (me.state === 'error' || me.state === 'restarting') {
+        const log = (await readCapped(path.join(base, 'logs', 'latest.log'), true)) ?? '';
+        const docker = (await engine.inspect(MINECRAFT_ID).catch(() => null))?.logs.join('\n') ?? '';
+        const cause = explainStartLog(`${log}\n${docker}`);
+        if (cause) {
+          const id = `log:${createHash('sha1').update(cause.title).digest('hex').slice(0, 12)}`;
+          return { id, at: new Date(now).toISOString(), ...cause, source: 'log', file: null, recent: reports.length };
+        }
+      }
+      const newest = reports[0];
+      if (!newest || newest.name === seen) return null;
+      const text = await readCapped(path.join(base, 'crash-reports', newest.name));
+      if (!text) return null;
+      return { id: newest.name, at: new Date(newest.mtime).toISOString(), ...explainCrashReport(text), source: 'crash-report', file: `crash-reports/${newest.name}`, recent: reports.length };
+    };
+    // Neuer Bericht: einmal in die Ereignisse von Mainframe. Beim ersten Blick nach dem Start nur merken.
+    let lastReport: string | null | undefined;
+    const watchCrashes = async () => {
+      const newest = (await reportsOf())[0]?.name ?? null;
+      if (lastReport !== undefined && newest && newest !== lastReport) {
+        const c = await currentCrash().catch(() => null);
+        app.events?.add('warn', `Minecraft abgestürzt: ${c?.title ?? 'siehe Absturzbericht'}`);
+      }
+      lastReport = newest;
+    };
+
+    app.get('/api/minecraft/crash', async () => ({ crash: await currentCrash() }));
+
+    app.post<{ Body: { id?: unknown } }>('/api/minecraft/crash/dismiss', async (req) => {
+      await installedApp();
+      const id = req.body?.id;
+      if (typeof id !== 'string' || !/^(crash-[\w.-]{1,80}\.txt|log:[0-9a-f]{12})$/.test(id)) throw new MainframeError('invalid_input', 'Diesen Absturz kenne ich nicht.', 400);
+      const file = seenFile();
+      const tmp = `${file}.${process.pid}.tmp`;
+      await fs.writeFile(tmp, JSON.stringify({ id }), { mode: 0o600 });
+      await fs.rename(tmp, file);
+      return { ok: true };
+    });
 
     app.get<{ Querystring: { hours?: string } }>('/api/minecraft/history', async (req): Promise<MinecraftHistory> => {
       await installedApp();

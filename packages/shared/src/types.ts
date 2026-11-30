@@ -493,6 +493,23 @@ export interface MinecraftHistory {
   memLimitMb: number | null;
 }
 
+/** Letzter Absturz, in einfachen Worten erklärt. */
+export interface MinecraftCrash {
+  /** Name des Absturzberichts oder „log:…“ für einen Fehler beim Starten. */
+  id: string;
+  at: string;
+  title: string;
+  detail: string;
+  fix: string;
+  /** Mod, den der Bericht klar nennt; sonst null. */
+  mod: string | null;
+  source: 'crash-report' | 'log';
+  /** Absturzbericht relativ zum Serverordner (für den Dateibrowser). */
+  file: string | null;
+  /** Wie viele Absturzberichte in den letzten 24 Stunden. */
+  recent: number;
+}
+
 export interface MinecraftBackups {
   /** false: Festplatte nicht eingebunden. */
   diskMounted: boolean;
