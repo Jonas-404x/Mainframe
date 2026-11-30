@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Discord achievements again
+
+- **Achievements reach Discord again**: Minecraft 26 no longer writes them to the log, so Mainframe now checks the world's advancement files once a minute and posts new ones ("Steve hat die Herausforderung [Alle Effekte] geschafft") with the German name. Older achievements are not posted again after a Mainframe restart
+
 ### Colour gradients for the server list
 
 - **Farbverlauf on the Aussehen page**: type a text, pick line 1 or 2 and bold, then click one of eight gradients (sunset, fire, ocean, forest, neon, rainbow, ice, silver). The letters are spread evenly over Minecraft's colours, like MiniMOTD, and each button shows a live preview
