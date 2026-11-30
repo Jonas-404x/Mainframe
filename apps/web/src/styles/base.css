@@ -122,7 +122,7 @@ a {
 }
 .nav ul {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -1101,6 +1101,19 @@ body {
   .nav-link {
     font-size: 0.6875rem;
     min-height: 56px;
+  }
+}
+/* Sechs Tabs auf einem schmalen Handy: kleinere Beschriftung, damit „Einstellungen“ ganz passt. */
+@media (max-width: 479px) {
+  .nav-link {
+    font-size: 0.625rem;
+    letter-spacing: -0.01em;
+  }
+  .nav-link > span:last-child {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 @media (prefers-reduced-transparency: reduce) {
