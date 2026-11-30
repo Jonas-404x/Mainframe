@@ -18,12 +18,13 @@ import { Transform, type Readable } from 'node:stream';
 import { actionCommands, commandFailed, createSkinCache, isPlayerName, isUuid, listPlayers, OFFLINE_ACTIONS, readAllStats, parseListUuids, PLAYER_ACTIONS, playerDir, readStats, safeLevelName } from './players.ts';
 import { isIp, liveVitals, readBannedIps, readChat } from './player-info.ts';
 import { playerVitals, readNbt } from './nbt.ts';
-import type { MinecraftLeaderboardEntry, MinecraftBackup, MinecraftBackups, MinecraftBadges, MinecraftBannedIp, MinecraftChatLine, MinecraftPlayerAction, MinecraftPlayers, MinecraftPlayerVitals } from '@mainframe/shared';
+import type { MinecraftHistory, MinecraftLeaderboardEntry, MinecraftBackup, MinecraftBackups, MinecraftBadges, MinecraftBannedIp, MinecraftChatLine, MinecraftPlayerAction, MinecraftPlayers, MinecraftPlayerVitals } from '@mainframe/shared';
 import { USER_AGENT } from './logic.ts';
 import { assignBadge, parseTeamList, readBadges, saveBadgeList, teamCommands } from './badges.ts';
 import { backupDir, backupName, backupSlug, collectFiles, listBackups, parseBackupName, removeBackup, rotateBackups, worldFolders, writeBackupZip, type BackupPlace } from './backups.ts';
 import { listDir, makeDir, MAX_FILE_UPLOAD, openForDownload, readText, removeEntry, renameEntry, splitPath, uploadFile, writeText } from './file-browser.ts';
 import { isDue, markRun, readSchedules, saveSchedules, WINDOW_MIN } from './schedules.ts';
+import { loadHistory, HISTORY_KEEP_MS, type History } from './history.ts';
 import { broadcastCommand, MAX_BROADCAST_TEXT, nextBroadcast, readBroadcasts, saveBroadcasts } from './broadcasts.ts';
 
 export interface MinecraftDeps {
@@ -34,6 +35,8 @@ export interface MinecraftDeps {
   backup?: BackupPlace & { label: string };
   /** Abstand der Zeitplan-Prüfung (Tests). */
   scheduleTickMs?: number;
+  /** Abstand der Verlaufs-Messung (Tests), 0 = aus. Standard: eine Minute. */
+  historyTickMs?: number;
 }
 
 const MAX_UPLOAD = 100 * 1024 * 1024;
@@ -692,6 +695,46 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
     const scheduleTimer = setInterval(() => void tickSchedules().catch(() => {}), deps.scheduleTickMs ?? 30_000);
     scheduleTimer.unref?.();
     app.addHook('onClose', async () => clearInterval(scheduleTimer));
+
+    // Verlauf: Spieler, TPS und RAM einmal pro Minute. Datei erst beim ersten Bedarf laden.
+    let history: Promise<History> | null = null;
+    const getHistory = () => (history ??= loadHistory(badgeDir()));
+    let historyTicks = 0;
+    const sampleHistory = async () => {
+      const me = (await engine.list()).find((a) => a.id === MINECRAFT_ID);
+      if (!me) return;
+      const h = await getHistory();
+      const now = Date.now();
+      if (me.state !== 'running' || me.busy) {
+        h.gap(now);
+      } else {
+        const [list, tick, usage] = await Promise.all([rcon('list'), rcon('tick query'), engine.usage().catch(() => [])]);
+        const players = list === null ? null : (parseList(list)?.online ?? null);
+        const tps = tick === null ? null : parseTps(tick);
+        const mem = usage.find((u) => u.appId === MINECRAFT_ID)?.memBytes;
+        h.add({ at: now, players, tps: tps === null ? null : Math.round(tps * 10) / 10, memMb: mem ? Math.round(mem / 1024 ** 2) : null });
+      }
+      // Alle 5 Minuten auf die Platte, und beim Beenden.
+      if (++historyTicks % 5 === 0) await h.flush();
+    };
+    const historyMs = deps.historyTickMs ?? 60_000;
+    if (historyMs > 0) {
+      const historyTimer = setInterval(() => void sampleHistory().catch(() => {}), historyMs);
+      historyTimer.unref?.();
+      app.addHook('onClose', async () => {
+        clearInterval(historyTimer);
+        if (history) await (await history).flush();
+      });
+    }
+
+    app.get<{ Querystring: { hours?: string } }>('/api/minecraft/history', async (req): Promise<MinecraftHistory> => {
+      await installedApp();
+      const hours = Number(req.query.hours ?? 24);
+      const span = Number.isFinite(hours) && hours > 0 ? Math.min(hours * 3600_000, HISTORY_KEEP_MS) : HISTORY_KEEP_MS;
+      const v = await values();
+      const gb = /^(\d+)G$/i.exec(v.memory ?? '');
+      return { points: (await getHistory()).since(Date.now() - span), memLimitMb: gb ? Number(gb[1]) * 1024 : null };
+    });
 
     app.get('/api/minecraft/backups', async (): Promise<MinecraftBackups> => {
       await installedApp();

@@ -718,6 +718,17 @@ describe('Minecraft Backups', () => {
     expect(list.schedules).toEqual({ backup: { enabled: true, time: '04:00', keep: 3 }, restart: { enabled: false, time: '05:00' } });
   });
 
+  it('misst den Verlauf: Spieler, TPS und RAM', async () => {
+    const { app, cookie, compose } = await setup({ deps: { historyTickMs: 20 } });
+    compose.execFn = (args) => (args[1] === 'list' ? 'There are 2 of a max of 20 players online: Steve, Alex' : args[1] === 'tick query' ? 'Target tick rate: 20.0 per second. Average time per tick: 25.0ms' : 'ok');
+    await new Promise((r) => setTimeout(r, 120));
+    const res = await app.inject({ method: 'GET', url: '/api/minecraft/history?hours=6', headers: { cookie } });
+    expect(res.statusCode).toBe(200);
+    const h = res.json() as { points: { players: number | null; tps: number | null }[]; memLimitMb: number | null };
+    expect(h.points.length).toBeGreaterThan(0);
+    expect(h.points.at(-1)).toMatchObject({ players: 2, tps: 20 });
+  });
+
   it('speichert Chat-Nachrichten und sendet eine zum Ausprobieren', async () => {
     const { app, cookie, compose } = await setup();
     compose.execFn = () => 'ok';
