@@ -448,6 +448,15 @@ export interface MinecraftLeaderboardEntry {
   stats: MinecraftPlayerStats;
 }
 
+/** Wartungsmodus: nur Admins und Whitelist kommen rein. */
+export interface MinecraftMaintenance {
+  on: boolean;
+  since: number | null;
+  message: string;
+  /** Die Beschreibung in der Serverliste wechselt erst nach einem Neustart. */
+  restartNeeded: boolean;
+}
+
 export interface MinecraftLeaderboard {
   players: MinecraftLeaderboardEntry[];
   /** Stand von vor etwa einer Woche (für die Aufsteiger); null, solange es noch keinen gibt. */
