@@ -544,9 +544,18 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
       badgeQueue = run;
       return run;
     };
+    // Mainframe spricht über RCON mit dem Server (Badges, Nachrichten). Sonst sähen Admins jeden
+    // dieser Befehle als „[Rcon: …]“ im Chat. Wirkt ab dem nächsten Start.
+    const quietRcon = async () => {
+      const props = await readProps().catch(() => null);
+      if (props === null || props === '' || parseProperties(props).get('broadcast-rcon-to-ops') === 'false') return;
+      await writeProps({ 'broadcast-rcon-to-ops': 'false' });
+    };
+    void quietRcon().catch(() => {});
     // Nach jedem Start (auch Weltwechsel) einmal nachziehen, sobald RCON antwortet.
     const badgeWatcher = setInterval(() => {
       void (async () => {
+        await quietRcon().catch(() => {});
         const at = await startedAt();
         if (at === null || at === badgesAppliedFor) return;
         const data = await readBadges(badgeDir());
