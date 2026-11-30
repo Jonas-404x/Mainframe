@@ -128,7 +128,7 @@ describe('Kiosk-Sitzungen', () => {
 describe('Datenbank', () => {
   it('Version 6 legt kiosk_sessions an', () => {
     const db = openDb(':memory:');
-    expect(db.getSetting('schema_version')).toBe('6');
+    expect(db.getSetting('schema_version')).toBe('7');
     expect(db.sql.prepare("SELECT name FROM sqlite_master WHERE name = 'kiosk_sessions'").get()).toBeTruthy();
   });
 });

@@ -13,6 +13,7 @@ import { registerDiscord } from './discord/routes.ts';
 import { createKioskStore } from './kiosk/store.ts';
 import { registerPlayit } from './minecraft/playit.ts';
 import { registerMinecraft } from './minecraft/routes.ts';
+import { registerMinecraftJoins } from './minecraft/joins.ts';
 import { registerOfflineNotice } from './minecraft/offline-notice.ts';
 import { createRealShareSystem } from './share/system.ts';
 
@@ -41,7 +42,7 @@ const minecraftRoutes = registerMinecraft(engine, {
 // Schlüssel für den Server-Monitor: einmal anlegen, dann bleibt er (siehe docs/server-monitor.md).
 const kiosk = createKioskStore(db, config.dataRoot, (m) => console.warn(m));
 kiosk.ensureKey();
-const app = await buildApp({ config, db, engine, kiosk, plugins: [(a) => registerAdguardRoutes(a, engine), minecraftRoutes, registerPlayit(engine), registerDiscord(engine, db), registerOfflineNotice(engine, db)] });
+const app = await buildApp({ config, db, engine, kiosk, plugins: [(a) => registerAdguardRoutes(a, engine), minecraftRoutes, registerPlayit(engine), registerDiscord(engine, db), registerOfflineNotice(engine, db), registerMinecraftJoins(engine, db)] });
 
 setInterval(() => db.deleteExpiredSessions(Date.now()), 60 * 60 * 1000).unref();
 

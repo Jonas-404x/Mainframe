@@ -5,6 +5,7 @@ import { LiveProvider } from './api/live.tsx';
 import { PrefsProvider, usePrefs } from './api/prefs.tsx';
 import { createLiveSocket, defaultSocketUrl, type LiveSocket } from './api/ws.ts';
 import { Shell } from './layout/Shell.tsx';
+import { Activity } from './pages/Activity.tsx';
 import { Apps } from './pages/Apps.tsx';
 import { AuthScreen } from './pages/AuthScreen.tsx';
 import { Details } from './pages/Details.tsx';
@@ -44,6 +45,7 @@ function Inside({ socketFactory, onLoggedOut }: { socketFactory: (url: string) =
         <Shell>
           <Routes>
             <Route path="/" element={<Overview />} />
+            <Route path="/aktivitaet" element={<Activity />} />
             <Route path="/apps" element={<Apps />} />
             <Route path="/dienste/*" element={<Services />} />
             <Route path="/details/:metric" element={<Details />} />

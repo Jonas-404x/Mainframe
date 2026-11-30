@@ -4,6 +4,7 @@
 
 **The control center for your home server.** Mainframe turns a cheap second-hand PC into your own little data center, and lets you run it from any browser, on your desktop or on your phone.
 
+- **Activity timeline**: one page with everything that happened (apps crashing or restarting, Minecraft players, backups, new devices, internet outages, services down and up, logins), grouped by day, filterable, updating live
 - **Services at a glance**: every app and your own links (router page, NAS, anything with an address) checked every minute, with response time, 24 h / 7 day uptime and a bar for each half hour
 - **Who is on your Wi-Fi**: a network scanner lists every device with name, maker, IP and MAC, lets you name them, and reports new ones in the event log
 - **Internet watcher**: logs every outage with start and length, and runs a speedtest (download, upload, ping) on demand or on a schedule

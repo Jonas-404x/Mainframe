@@ -1,14 +1,15 @@
-import { Activity, Boxes, FolderOpen, LayoutDashboard, Pickaxe, Settings, type LucideIcon } from 'lucide-react';
+import { Activity, Boxes, FolderOpen, History, LayoutDashboard, Pickaxe, Settings, type LucideIcon } from 'lucide-react';
 import { Link, useLocation } from 'react-router';
 import { usePrefs } from '../api/prefs.tsx';
 
-const items: { to: string; label: string; icon: LucideIcon; also?: string }[] = [
+const items: { to: string; label: string; icon: LucideIcon; also?: string; short?: string }[] = [
   { to: '/', label: 'Übersicht', icon: LayoutDashboard, also: '/details' },
+  { to: '/aktivitaet', label: 'Aktivität', icon: History },
   { to: '/dienste', label: 'Dienste', icon: Activity },
   { to: '/apps', label: 'Apps', icon: Boxes },
   { to: '/minecraft', label: 'Minecraft', icon: Pickaxe },
   { to: '/dateien', label: 'Dateien', icon: FolderOpen },
-  { to: '/settings', label: 'Einstellungen', icon: Settings },
+  { to: '/settings', label: 'Einstellungen', icon: Settings, short: 'Optionen' },
 ];
 
 /** Seitenleiste ab 768 px, darunter Tab-Leiste unten (nur CSS, ein DOM). */
@@ -24,13 +25,13 @@ export function Navigation() {
         <span>{prefs?.deviceName ?? 'Mainframe'}</span>
       </div>
       <ul>
-        {items.map(({ to, label, icon: Icon, also }) => (
+        {items.map(({ to, label, icon: Icon, also, short }) => (
           <li key={to} className={to === '/settings' ? 'nav-item-end' : undefined}>
             <Link to={to} className="nav-link" aria-current={active(to, also) ? 'page' : undefined}>
               <span className="nav-icon">
                 <Icon aria-hidden="true" size={22} strokeWidth={2} />
               </span>
-              <span>{label}</span>
+              <span className="nav-label" data-short={short}>{label}</span>
             </Link>
           </li>
         ))}
