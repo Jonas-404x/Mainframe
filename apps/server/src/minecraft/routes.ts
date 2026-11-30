@@ -24,7 +24,8 @@ import { assignBadge, parseTeamList, readBadges, saveBadgeList, teamCommands } f
 import { backupSource } from './joins.ts';
 import { backupDir, backupName, backupSlug, collectFiles, listBackups, parseBackupName, removeBackup, rotateBackups, worldFolders, writeBackupZip, type BackupPlace } from './backups.ts';
 import { listDir, makeDir, MAX_FILE_UPLOAD, openForDownload, readText, removeEntry, renameEntry, splitPath, uploadFile, writeText } from './file-browser.ts';
-import { dayKey, isDue, markRun, readSchedules, saveSchedules, WINDOW_MIN } from './schedules.ts';
+import { dayKey, isDue, markRun, nextRun, readSchedules, saveSchedules, WINDOW_MIN } from './schedules.ts';
+import { backupDays, readBackupLog, recordBackupRun } from './backup-log.ts';
 import { baselineDay, readStatsDays, recordStatsDay } from './stats-days.ts';
 import { germanTitles, readAdvancements } from './advancements.ts';
 import { DEFAULT_MAINTENANCE_TEXT, kickCommand, kickTargets, MAINTENANCE_KEYS, maintenanceMotd, readMaintenance, saveMaintenance, validateMaintenanceText } from './maintenance.ts';
@@ -695,11 +696,13 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
     const startBackup = (kind: MinecraftBackup['kind']) => {
       if (worldBusy) throw new MainframeError('busy', 'Gerade passiert schon etwas mit den Welten.', 409);
       const job = runBackup(kind);
-      job.catch((err: unknown) => {
+      // Ins Tagebuch für den 14-Tage-Streifen. null: nichts geändert, also kein Lauf.
+      job.then((b) => (b ? recordBackupRun(badgeDir(), true) : undefined), (err: unknown) => {
         const msg = err instanceof MainframeError ? err.message : 'Das Backup ist fehlgeschlagen.';
         if (msg !== backupError) app.events?.add('warn', `Minecraft: Backup fehlgeschlagen: ${msg}`);
         backupError = msg;
-      });
+        return recordBackupRun(badgeDir(), false);
+      }).catch(() => {});
       return job;
     };
 
@@ -879,15 +882,22 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
       const mounted = place ? await place.isMounted(place.mount) : false;
       let backups: MinecraftBackup[] = [];
       let freeBytes: number | null = null;
+      let totalBytes: number | null = null;
       if (mounted) {
         const dir = await backupsDir(false).catch(() => null);
         if (dir) backups = await listBackups(dir);
+        // Nur Zahlen der Platte lesen, nichts anderes darauf anfassen.
         const space = await fs.statfs(place!.mount).catch(() => null);
         freeBytes = space ? space.bavail * space.bsize : null;
+        totalBytes = space ? space.blocks * space.bsize : null;
       }
+      const now = new Date();
+      const next = s.backup.enabled ? nextRun(now, s.backup.time, s.lastRun.backup, WINDOW_MIN.backup) : null;
       return {
-        diskMounted: mounted, folder: deps.backup?.label ?? '', freeBytes, backups, busy: backupRunning,
+        diskMounted: mounted, folder: deps.backup?.label ?? '', freeBytes, totalBytes, backups, busy: backupRunning,
         schedules: { backup: s.backup, restart: s.restart }, lastRun: s.lastRun, lastError: backupError,
+        nextBackupAt: next ? next.toISOString() : null,
+        days: backupDays(await readBackupLog(badgeDir()), backups, now),
       };
     });
 

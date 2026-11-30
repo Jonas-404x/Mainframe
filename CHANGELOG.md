@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Richer Minecraft backups page
+
+- **Stats row**: number of backups, their total size, the last backup and when the next scheduled one runs (or "Aus" with a link to the schedules)
+- **USB disk bar**: how much of the disk the backups take, how much other data uses and how much is free. Mainframe only reads the disk's numbers and never touches other folders on it
+- **Last 14 days** as dots: green when a backup was made, red when it failed, grey when none ran. Mainframe now keeps a small per-day log next to the schedules (60 days), so days stay green after old automatic backups were cleaned up
+- **Backup list** with date, size, kind (scheduled or by hand) and a "Zurückholen" button that asks first and adds the backup as its own world
+- **Empty state** with "Jetzt sichern" and a link to the schedules instead of a single line of text
+
 ### Lino on every page
 
 - Lino now sits on every page, right on the background without a card. With lots of empty space under the content he sits in the middle of it and waddles around from time to time; on full pages he sits in the free margin at the bottom right, and where there is no free space he stays away

@@ -1362,6 +1362,119 @@ a.mc-nav-item:active {
   min-width: 10rem;
   white-space: nowrap;
 }
+.mc-backup-size {
+  min-width: 4.5rem;
+  text-align: end;
+}
+
+/* Belegung der USB-Festplatte */
+.mc-disk-bar {
+  display: flex;
+  height: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--track);
+}
+.mc-disk-seg {
+  height: 100%;
+  min-width: 0;
+  transition: width var(--dur-enter) var(--ease-out);
+}
+.mc-disk-seg[data-part='backups'] {
+  min-width: 3px;
+  background: var(--accent);
+}
+.mc-disk-seg[data-part='other'] {
+  background: color-mix(in oklch, var(--text-secondary) 45%, var(--track));
+}
+.mc-disk-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mc-disk-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mc-disk-key {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--track);
+}
+.mc-disk-legend [data-part='backups'] .mc-disk-key {
+  background: var(--accent);
+}
+.mc-disk-legend [data-part='other'] .mc-disk-key {
+  background: color-mix(in oklch, var(--text-secondary) 45%, var(--track));
+}
+
+/* 14 Tage als Punkte */
+.mc-days {
+  display: grid;
+  grid-template-columns: repeat(14, 1fr);
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mc-day {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0;
+}
+.mc-day-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--track);
+}
+.mc-day[data-state='ok'] .mc-day-dot {
+  background: var(--ok);
+}
+.mc-day[data-state='failed'] .mc-day-dot {
+  background: var(--danger);
+}
+.mc-days-ends {
+  display: flex;
+  justify-content: space-between;
+  margin-top: calc(var(--space-2) * -1);
+}
+
+/* Noch kein Backup */
+.mc-backup-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: var(--space-6);
+  text-align: center;
+}
+.mc-backup-empty h3 {
+  margin: 0;
+}
+.mc-backup-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.mc-backup-empty-actions .button {
+  text-decoration: none;
+}
+.mc-backup-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
 
 /* Dateibrowser */
 .mc-crumbs {
@@ -1955,4 +2068,10 @@ a.mc-nav-item:active {
   line-height: 1.4;
   text-shadow: 1px 1px 0 rgb(0 0 0 / 0.6);
   overflow-wrap: anywhere;
+}
+
+/* Datumswerte dürfen auf schmalen Bildschirmen umbrechen statt abgeschnitten zu werden. */
+.mc-backup-tiles .mc-tile-value {
+  white-space: normal;
+  text-wrap: balance;
 }

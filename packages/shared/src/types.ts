@@ -582,6 +582,19 @@ export interface MinecraftBackups {
   lastRun: { backup?: string; restart?: string };
   /** Letzter Fehler beim automatischen Backup. */
   lastError: string | null;
+  /** Größe der Festplatte. null: unbekannt oder nicht eingebunden. */
+  totalBytes: number | null;
+  /** Nächstes geplantes Backup, ISO. null: Zeitplan aus. */
+  nextBackupAt: string | null;
+  /** Die letzten 14 Tage, ältester zuerst. */
+  days: MinecraftBackupDay[];
+}
+
+/** Ein Tag im Backup-Streifen. */
+export interface MinecraftBackupDay {
+  /** YYYY-MM-DD in der Zeitzone des Servers. */
+  day: string;
+  state: 'ok' | 'failed' | 'none';
 }
 
 export interface MinecraftPlayerStats {
