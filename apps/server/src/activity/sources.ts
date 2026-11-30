@@ -4,19 +4,20 @@ import type { Db } from '../db.ts';
 import type { AppEventKind } from '../insights/store.ts';
 import type { NetStore } from '../internet/store.ts';
 import { outages } from '../internet/watcher.ts';
-import { windowOf, type ActivitySource } from './feed.ts';
+import { windowOf, withTies, type ActivitySource } from './feed.ts';
 
 /**
  * Quellen der Aktivität. Sie lesen nur aus den Tabellen, die es ohnehin gibt; nichts wird doppelt gespeichert.
  * Jede SQL-Quelle fragt zweimal: alle Einträge genau bei untilAt und höchstens limit davor (siehe ActivitySource).
  */
-function sqlWindow<R>(db: Db, from: string, cols: string, extraWhere = '') {
+function sqlWindow<R extends { at: number }>(db: Db, from: string, cols: string, extraWhere = '') {
   const where = extraWhere ? ` AND ${extraWhere}` : '';
   const at = db.sql.prepare(`SELECT ${cols} FROM ${from} WHERE at = ?${where}`);
   const older = db.sql.prepare(`SELECT ${cols} FROM ${from} WHERE at < ?${where} ORDER BY at DESC LIMIT ?`);
+  const atRows = (t: number, params: (string | number)[]) => at.all(t, ...params) as R[];
   return (untilAt: number, limit: number, ...params: (string | number)[]): R[] => [
-    ...(at.all(untilAt, ...params) as R[]),
-    ...(older.all(untilAt, ...params, limit) as R[]),
+    ...atRows(untilAt, params),
+    ...withTies(older.all(untilAt, ...params, limit) as R[], limit, (t) => atRows(t, params)),
   ];
 }
 
@@ -24,17 +25,22 @@ function sqlWindow<R>(db: Db, from: string, cols: string, extraWhere = '') {
  * Namen (Apps, Dienste) für die Sätze. Docker antwortet manchmal langsam: dann nicht warten, sondern den
  * letzten Stand nehmen und im Hintergrund auffrischen. Nur beim allerersten Mal wird gewartet.
  */
-export function cachedNames(load: () => Promise<Map<string, string>>, waitMs = 1500): () => Promise<Map<string, string>> {
+export function cachedNames(load: () => Promise<Map<string, string>>, waitMs = 1500, ttlMs = 30_000): () => Promise<Map<string, string>> {
   let last: Map<string, string> | null = null;
+  let loadedAt = 0;
   let running: Promise<Map<string, string>> | null = null;
   const refresh = () =>
     (running ??= load()
-      .then((m) => (last = m))
+      .then((m) => {
+        loadedAt = Date.now();
+        return (last = m);
+      })
       .catch(() => last ?? new Map<string, string>())
       .finally(() => {
         running = null;
       }));
   return async () => {
+    if (last && Date.now() - loadedAt < ttlMs) return last;
     const fresh = refresh();
     if (!last) return fresh;
     const stale = last;
@@ -84,7 +90,8 @@ export function serviceSource(db: Db, names: () => Promise<Map<string, string>>)
     async list(untilAt, limit) {
       const map = await names().catch(() => new Map<string, string>());
       const ids = JSON.stringify([...map.keys()]);
-      const found = [...(at.all(ids, untilAt) as Row[]), ...(older.all(ids, untilAt, limit) as Row[])];
+      const atRows = (t: number) => at.all(ids, t) as Row[];
+      const found = [...atRows(untilAt), ...withTies(older.all(ids, untilAt, limit) as Row[], limit, atRows)];
       return found.map((r) => {
         const up = r.ok === 1;
         return {

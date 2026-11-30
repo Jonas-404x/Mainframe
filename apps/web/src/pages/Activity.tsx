@@ -134,6 +134,7 @@ export function Activity() {
     if (!next || loadingMore) return;
     const mine = gen.current;
     setLoadingMore(true);
+    setError(null);
     api<ActivityPage>(url(cat, next))
       .then((p) => {
         if (mine !== gen.current) return;
@@ -144,14 +145,14 @@ export function Activity() {
       .finally(() => setLoadingMore(false));
   }, [cat, next, loadingMore]);
 
-  // Beim Scrollen ans Ende von selbst nachladen.
+  // Beim Scrollen ans Ende von selbst nachladen. Nach einem Fehler nur noch über den Knopf, sonst fragt die Seite endlos.
   useEffect(() => {
     const el = sentinel.current;
-    if (!el || !next || typeof IntersectionObserver === 'undefined') return;
+    if (!el || !next || error || typeof IntersectionObserver === 'undefined') return;
     const io = new IntersectionObserver((list) => list.some((i) => i.isIntersecting) && more(), { rootMargin: '400px' });
     io.observe(el);
     return () => io.disconnect();
-  }, [next, more]);
+  }, [next, more, error]);
 
   const now = Date.now();
   return (

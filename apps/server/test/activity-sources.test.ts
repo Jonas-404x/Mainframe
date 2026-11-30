@@ -4,6 +4,8 @@ import { createInsightsStore } from '../src/insights/store.ts';
 import { createServiceStore } from '../src/services/store.ts';
 import { createNetStore } from '../src/internet/store.ts';
 import { createDeviceStore } from '../src/network/store.ts';
+import { createActivityFeed } from '../src/activity/feed.ts';
+import { createJoinStore, joinSource } from '../src/minecraft/joins.ts';
 import { appSource, cachedNames, deviceSource, internetSource, loginSource, serviceSource } from '../src/activity/sources.ts';
 
 const ALL = Number.MAX_SAFE_INTEGER;
@@ -107,7 +109,7 @@ describe('Aktivität: Quellen', () => {
       calls++;
       if (slow) await new Promise((r) => setTimeout(r, 200));
       return new Map([['a', `Name ${calls}`]]);
-    }, 20);
+    }, 20, 0);
     expect((await names()).get('a')).toBe('Name 1');
     slow = true;
     const t = Date.now();
@@ -115,5 +117,43 @@ describe('Aktivität: Quellen', () => {
     expect(Date.now() - t).toBeLessThan(150);
     await new Promise((r) => setTimeout(r, 250));
     expect((await names()).get('a')).toBe('Name 2');
+  });
+
+  it('fragt die Namen höchstens alle ttlMs neu ab', async () => {
+    let calls = 0;
+    const names = cachedNames(async () => new Map([['a', String(++calls)]]), 20, 60_000);
+    await names();
+    await names();
+    await names();
+    expect(calls).toBe(1);
+  });
+
+  it('verliert beim Blättern keine Einträge mit gleicher Zeit', async () => {
+    const db = openDb(':memory:');
+    const store = createInsightsStore(db);
+    // Ein Docker-Neustart: viele Apps im selben Durchgang, also gleiche Zeit.
+    for (let i = 0; i < 12; i++) store.addEvent({ at: 500, appId: `a${i}`, kind: 'restart', detail: null });
+    store.addEvent({ at: 100, appId: 'alt', kind: 'started', detail: null });
+    const joins = createJoinStore(db);
+    for (let i = 0; i < 12; i++) joins.add(500, `Steve${i}`, 'join');
+    const svc = createServiceStore(db);
+    for (let i = 0; i < 12; i++) svc.addCheck(`link:${i}`, 500, false, null);
+    const names = new Map(Array.from({ length: 12 }, (_, i) => [`link:${i}`, `Dienst ${i}`] as const));
+    const sources = [appSource(db, async () => new Map()), joinSource(joins), serviceSource(db, async () => names)];
+    for (const src of sources) {
+      const feed = createActivityFeed();
+      feed.register(src);
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      for (let i = 0; i < 20; i++) {
+        const page = await feed.page({ cursor, limit: 5, cats: null });
+        seen.push(...page.entries.map((e) => e.id));
+        cursor = page.next;
+        if (!cursor) break;
+      }
+      const all = (await src.list(Number.MAX_SAFE_INTEGER, 100)).map((e) => e.id);
+      expect(new Set(seen).size).toBe(seen.length);
+      expect([...seen].sort()).toEqual([...all].sort());
+    }
   });
 });

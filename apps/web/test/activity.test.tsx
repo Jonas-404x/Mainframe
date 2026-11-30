@@ -103,4 +103,31 @@ describe('Aktivität', () => {
     renderPage({ 'GET /api/activity': () => ({ json: { entries: [], next: null } }) });
     expect(await screen.findByText('Noch nichts passiert.')).toBeInTheDocument();
   });
+
+  it('lädt nach einem Fehler nicht endlos von selbst nach', async () => {
+    // Das Ende der Liste ist immer sichtbar.
+    vi.stubGlobal('IntersectionObserver', class {
+      cb: (e: { isIntersecting: boolean }[]) => void;
+      constructor(cb: (e: { isIntersecting: boolean }[]) => void) {
+        this.cb = cb;
+      }
+      observe() { setTimeout(() => this.cb([{ isIntersecting: true }]), 0); }
+      disconnect() {}
+    });
+    const now = Date.now();
+    const { calls } = renderPage({
+      'GET /api/activity': () => ({ json: { entries: [e('a', now)], next: `${now}:a` } }),
+      [`GET /api/activity?limit=50&cursor=${encodeURIComponent(`${now}:a`)}`]: () => ({ status: 500, json: { code: 'internal', message: 'kaputt' } }) as never,
+    });
+    // Wie im echten Netz: die Antwort braucht etwas, React zeichnet dazwischen.
+    const fast = globalThis.fetch;
+    vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+      await new Promise((r) => setTimeout(r, 10));
+      return fast(...args);
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('kaputt');
+    await new Promise((r) => setTimeout(r, 300));
+    expect(calls.filter((c) => c.path.includes('cursor=')).length).toBe(1);
+    expect(screen.getByRole('button', { name: 'Mehr laden' })).toBeInTheDocument();
+  });
 });

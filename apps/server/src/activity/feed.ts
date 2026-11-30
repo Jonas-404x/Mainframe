@@ -30,6 +30,17 @@ export function parseCursor(s: unknown): { at: number; id: string } | null {
   return m ? { at: Number(m[1]), id: m[2]! } : null;
 }
 
+/**
+ * Schneidet ein SQL-LIMIT mitten durch Einträge mit gleicher Zeit (z. B. viele App-Neustarts in einem
+ * Durchgang), holt diese Zeit ganz nach. Sonst sortiert der Feed anders als SQL und verliert beim Blättern welche.
+ */
+export function withTies<R extends { at: number }>(older: R[], limit: number, atRows: (at: number) => R[]): R[] {
+  const last = older.at(-1);
+  if (!last || older.length < limit) return older;
+  const edge = Number(last.at);
+  return [...older.filter((r) => Number(r.at) > edge), ...atRows(edge)];
+}
+
 /** Hilfe für Quellen, die ihre Einträge schon im Speicher haben (Ausfälle, Backups). */
 export function windowOf(items: ActivityEntry[], untilAt: number, limit: number): ActivityEntry[] {
   const sorted = [...items].sort(newerFirst);

@@ -4,7 +4,7 @@
  * von Mainframe nichts doppelt landet. Backups brauchen keinen Speicher: die Zip-Dateien sind der Verlauf.
  */
 import type { ActivityEntry, MinecraftBackup } from '@mainframe/shared';
-import { windowOf, type ActivitySource } from '../activity/feed.ts';
+import { windowOf, withTies, type ActivitySource } from '../activity/feed.ts';
 import type { AppEngine } from '../apps/engine.ts';
 import type { FastifyInstance } from 'fastify';
 import type { Db } from '../db.ts';
@@ -32,7 +32,10 @@ export function createJoinStore(db: Db) {
     add: (at: number, player: string, kind: JoinRow['kind']) => void q.add.run(at, player, kind),
     /** Alle genau bei untilAt und höchstens limit davor, neueste zuerst. */
     list: (untilAt: number, limit: number): JoinRow[] =>
-      [...(q.at.all(untilAt) as Record<string, unknown>[]), ...(q.older.all(untilAt, limit) as Record<string, unknown>[])].map(toRow).sort((a, b) => b.at - a.at || b.id - a.id),
+      [
+        ...(q.at.all(untilAt) as Record<string, unknown>[]).map(toRow),
+        ...withTies((q.older.all(untilAt, limit) as Record<string, unknown>[]).map(toRow), limit, (t) => (q.at.all(t) as Record<string, unknown>[]).map(toRow)),
+      ].sort((a, b) => b.at - a.at || b.id - a.id),
     prune: (before: number) => void q.prune.run(before),
   };
 }
