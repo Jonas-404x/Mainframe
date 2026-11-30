@@ -424,6 +424,24 @@ export interface MinecraftPlayers {
   players: MinecraftPlayer[];
 }
 
+/** Badge wie [Admin], im Spiel ein Team mit Präfix. */
+export interface MinecraftBadge {
+  id: string;
+  /** Text in der Klammer, bis 16 Zeichen. */
+  label: string;
+  /** Farbcode 0–9/a–f wie in der Beschreibung. */
+  color: string;
+  bold: boolean;
+  /** Auch den Spielernamen in der Badge-Farbe zeigen. */
+  colorName: boolean;
+}
+
+export interface MinecraftBadges {
+  badges: MinecraftBadge[];
+  /** UUID (klein) → Badge-ID und zuletzt bekannter Name. */
+  players: Record<string, { badge: string; name: string }>;
+}
+
 export interface MinecraftPlayerStats {
   playTimeSeconds: number;
   deaths: number;

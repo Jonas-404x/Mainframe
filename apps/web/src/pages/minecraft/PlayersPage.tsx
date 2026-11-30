@@ -3,13 +3,14 @@ import {
 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type {
-  MinecraftBannedIp, MinecraftChatLine, MinecraftGameMode, MinecraftPlayer, MinecraftPlayerAction, MinecraftPlayers, MinecraftPlayerStats, MinecraftPlayerVitals,
+  MinecraftBadges, MinecraftBannedIp, MinecraftChatLine, MinecraftGameMode, MinecraftPlayer, MinecraftPlayerAction, MinecraftPlayers, MinecraftPlayerStats, MinecraftPlayerVitals,
 } from '@mainframe/shared';
 import { api, ApiErrorException, errorText } from '../../api/client.ts';
 import { Dialog } from '../../components/Dialog.tsx';
 import { Select } from '../../components/Select.tsx';
 import { count, dateTime, uptime } from '../../format.ts';
 import { Switch } from '../settings/Row.tsx';
+import { BadgeChip, BadgeManager, badgeOf, BadgePicker, type BadgeResult } from './Badges.tsx';
 import { useMinecraft } from './context.ts';
 
 /** Kopf aus dem Skin (Gesicht + Hut-Ebene). Ohne Skin bleibt der Anfangsbuchstabe sichtbar. */
@@ -56,7 +57,7 @@ function RoleIcons({ p }: { p: MinecraftPlayer }) {
   );
 }
 
-type Tab = 'all' | 'online' | 'whitelist' | 'op' | 'banned' | 'ips';
+type Tab = 'all' | 'online' | 'whitelist' | 'op' | 'banned' | 'ips' | 'badges';
 type Sort = 'online' | 'name' | 'seen';
 
 const TABS: { key: Tab; label: string }[] = [
@@ -66,9 +67,10 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'op', label: 'Operatoren' },
   { key: 'banned', label: 'Gebannt' },
   { key: 'ips', label: 'Gebannte IPs' },
+  { key: 'badges', label: 'Badges' },
 ];
 
-const FILTER: Record<Exclude<Tab, 'ips'>, (p: MinecraftPlayer) => boolean> = {
+const FILTER: Record<Exclude<Tab, 'ips' | 'badges'>, (p: MinecraftPlayer) => boolean> = {
   all: () => true,
   online: (p) => p.online,
   whitelist: (p) => p.whitelisted,
@@ -76,7 +78,7 @@ const FILTER: Record<Exclude<Tab, 'ips'>, (p: MinecraftPlayer) => boolean> = {
   banned: (p) => p.banned,
 };
 
-const EMPTY_TEXT: Record<Exclude<Tab, 'ips'>, string> = {
+const EMPTY_TEXT: Record<Exclude<Tab, 'ips' | 'badges'>, string> = {
   all: 'Noch war niemand auf dem Server. Sobald jemand beitritt, taucht er hier auf.',
   online: 'Gerade spielt niemand.',
   whitelist: 'Niemand steht auf der Whitelist.',
@@ -103,6 +105,7 @@ export function PlayersPage() {
   const [tab, setTab] = useState<Tab>('all');
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('online');
+  const [badges, setBadges] = useState<MinecraftBadges | null>(null);
 
   const load = useCallback(() => {
     api<MinecraftPlayers>('/api/minecraft/players').then(
@@ -110,7 +113,9 @@ export function PlayersPage() {
       (e) => setError(errorText(e)),
     );
     api<MinecraftBannedIp[]>('/api/minecraft/banned-ips').then(setIps, () => {});
+    api<MinecraftBadges>('/api/minecraft/badges').then(setBadges, () => {});
   }, []);
+  const badgesSaved = (r: BadgeResult) => setBadges({ badges: r.badges, players: r.players });
   useEffect(load, [load, app.state, logEpoch]);
   // Wer kommt und geht, sieht man ohne Neuladen.
   useEffect(() => {
@@ -122,7 +127,7 @@ export function PlayersPage() {
   const players = data?.players ?? [];
   const current = players.find((p) => p.uuid === selected) ?? null;
   const shown = useMemo(() => {
-    if (tab === 'ips') return [];
+    if (tab === 'ips' || tab === 'badges') return [];
     const q = query.trim().toLowerCase();
     const list = players.filter((p) => FILTER[tab](p) && (!q || p.name.toLowerCase().includes(q) || p.uuid.includes(q)));
     const byName = (a: MinecraftPlayer, b: MinecraftPlayer) => a.name.localeCompare(b.name, 'de');
@@ -132,14 +137,19 @@ export function PlayersPage() {
   }, [players, tab, query, sort]);
 
   if (current && data) {
-    return <PlayerDetail key={current.uuid} player={current} data={data} onChanged={load} onBack={() => setSelected(null)} />;
+    return (
+      <PlayerDetail
+        key={current.uuid} player={current} data={data} badges={badges} onBadges={badgesSaved}
+        onManageBadges={() => { setSelected(null); setTab('badges'); }} onChanged={load} onBack={() => setSelected(null)}
+      />
+    );
   }
 
   const online = players.filter((p) => p.online).length;
   const banned = players.filter((p) => p.banned).length + ips.length;
   const counts: Partial<Record<Tab, number>> = {
     online, whitelist: players.filter((p) => p.whitelisted).length, op: players.filter((p) => p.op).length,
-    banned: players.filter((p) => p.banned).length, ips: ips.length,
+    banned: players.filter((p) => p.banned).length, ips: ips.length, badges: badges?.badges.length ?? 0,
   };
 
   return (
@@ -161,7 +171,7 @@ export function PlayersPage() {
           ))}
         </div>
 
-        {tab !== 'ips' && (
+        {tab !== 'ips' && tab !== 'badges' && (
           <div className="mc-pbar">
             <label className="mc-psearch">
               <Search size={16} aria-hidden="true" />
@@ -174,7 +184,9 @@ export function PlayersPage() {
 
         {error && <p className="error" role="alert">{error}</p>}
 
-        {tab === 'ips' ? (
+        {tab === 'badges' ? (
+          <BadgeManager data={badges} players={players} onSaved={badgesSaved} />
+        ) : tab === 'ips' ? (
           <BannedIps ips={ips} running={data?.running ?? false} onChanged={load} />
         ) : data && shown.length === 0 ? (
           <p className="hint mc-pempty">{query.trim() ? `Niemand passt zu „${query.trim()}“.` : EMPTY_TEXT[tab]}</p>
@@ -185,7 +197,7 @@ export function PlayersPage() {
                 <button type="button" className="mc-pcard" onClick={() => setSelected(p.uuid)} aria-label={`${p.name} öffnen`}>
                   <PlayerHead name={p.name} uuid={p.uuid} size={48} />
                   <span className="mc-pcard-text">
-                    <span className="mc-player-name">{p.name}</span>
+                    <span className="mc-pcard-name"><ListBadge data={badges} uuid={p.uuid} /><span className="mc-player-name">{p.name}</span></span>
                     <StatusPill p={p} />
                   </span>
                   <RoleIcons p={p} />
@@ -285,7 +297,15 @@ const CONFIRM: Record<Confirm, { title: (n: string) => string; text: (n: string)
   },
 };
 
-function PlayerDetail({ player: p, data, onChanged, onBack }: { player: MinecraftPlayer; data: MinecraftPlayers; onChanged: () => void; onBack: () => void }) {
+function ListBadge({ data, uuid }: { data: MinecraftBadges | null; uuid: string }) {
+  const b = badgeOf(data, uuid);
+  return b ? <BadgeChip badge={b} /> : null;
+}
+
+function PlayerDetail({ player: p, data, badges, onBadges, onManageBadges, onChanged, onBack }: {
+  player: MinecraftPlayer; data: MinecraftPlayers; badges: MinecraftBadges | null; onBadges: (r: BadgeResult) => void; onManageBadges: () => void;
+  onChanged: () => void; onBack: () => void;
+}) {
   const [stats, setStats] = useState<MinecraftPlayerStats | null | 'none'>(null);
   const [vitals, setVitals] = useState<MinecraftPlayerVitals | null | 'none' | { error: string }>(null);
   const [chat, setChat] = useState<MinecraftChatLine[] | null>(null);
@@ -376,6 +396,7 @@ function PlayerDetail({ player: p, data, onChanged, onBack }: { player: Minecraf
             <StatusPill p={p} />
             {p.op && <span className="mc-pill" data-tone="accent"><Crown size={13} aria-hidden="true" />Operator</span>}
             {p.whitelisted && <span className="mc-pill"><ShieldCheck size={13} aria-hidden="true" />Whitelist</span>}
+            <ListBadge data={badges} uuid={p.uuid} />
           </div>
           <span className="mono secondary small mc-uuid">{p.uuid}</span>
         </div>
@@ -436,6 +457,8 @@ function PlayerDetail({ player: p, data, onChanged, onBack }: { player: Minecraf
               <Switch label="Whitelist" checked={p.whitelisted} disabled={busy !== null || off} onChange={(on) => void run(on ? 'whitelist-add' : 'whitelist-remove')} />
             </div>
           </div>
+
+          <BadgePicker player={p} data={badges} onSaved={onBadges} onManage={onManageBadges} />
 
           <div className="mc-agroup">
             <h4 className="mc-agroup-title">Moderation</h4>

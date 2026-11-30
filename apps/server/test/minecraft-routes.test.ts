@@ -459,6 +459,33 @@ describe('Minecraft Spieler', () => {
   };
   const online = (args: string[]) => (args[1] === 'list uuids' ? `There are 1 of a max of 20 players online: Steve (${STEVE})` : 'ok');
 
+  it('legt Badges an, gibt sie Spielern und setzt die Teams im Spiel', async () => {
+    const { app, cookie, compose } = await setup();
+    compose.execFn = (args) => (args[1] === 'list uuids' ? `There are 1 of a max of 20 players online: Steve (${STEVE})` : args[1] === 'team list' ? 'There are no teams' : 'ok');
+    write('usercache.json', JSON.stringify([{ name: 'Steve', uuid: STEVE }]));
+    const put = await app.inject({ method: 'PUT', url: '/api/minecraft/badges', headers: { cookie }, payload: { badges: [{ label: 'Admin', color: 'c', bold: true }] } });
+    expect(put.statusCode).toBe(200);
+    expect(put.json().applied).toBe(true);
+    const id = put.json().badges[0].id;
+    expect(compose.calls).toContain(`exec minecraft ["rcon-cli","team add mf_${id}"]`);
+    const give = await app.inject({ method: 'PUT', url: `/api/minecraft/players/${STEVE}/badge`, headers: { cookie }, payload: { badge: id } });
+    expect(give.statusCode).toBe(200);
+    expect(compose.calls.at(-1)).toBe(`exec minecraft ["rcon-cli","team join mf_${id} Steve"]`);
+    expect(fs.existsSync(path.join(dataRoot, 'apps', 'minecraft', 'mainframe-badges.json'))).toBe(true);
+    const got = (await app.inject({ method: 'GET', url: '/api/minecraft/badges', headers: { cookie } })).json();
+    expect(got.players[STEVE]).toEqual({ badge: id, name: 'Steve' });
+    expect((await app.inject({ method: 'PUT', url: `/api/minecraft/players/${ALEX}/badge`, headers: { cookie }, payload: { badge: id } })).statusCode).toBe(404);
+  });
+
+  it('speichert Badges auch bei gestopptem Server, setzt sie dann später', async () => {
+    const { app, cookie, state, compose } = await setup();
+    state.running = false;
+    compose.calls = [];
+    const put = await app.inject({ method: 'PUT', url: '/api/minecraft/badges', headers: { cookie }, payload: { badges: [{ label: 'VIP', color: 'e' }] } });
+    expect(put.json().applied).toBe(false);
+    expect(compose.calls.filter((c) => c.startsWith('exec'))).toEqual([]);
+  });
+
   it('listet Spieler aus den Server-Dateien und markiert, wer online ist', async () => {
     const { app, cookie, compose } = await setup();
     compose.execFn = online;

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Badges for players
+
+- **Badges like [Admin]**: create them on the Spieler page (tab "Badges") with name, Minecraft colour and bold, and give one to a player in the player detail. In the game the badge stands in front of the name in chat, the tab list and above the head, done with scoreboard teams, so no plugin is needed
+- Works while the server is off too: Mainframe sets the teams again after every start and world switch, and only touches its own teams (`mf_…`)
+- **Discord chat** shows the badge in front of the player name
+- The centred server description now sits where big servers put it (a few pixels left of the exact middle)
+
 ### Start from Discord, offline note in the server list
 
 - **New `/start` command** in Discord: starts the Minecraft server when it is off. A switch on the Discord page turns it off; then the bot says that the owner switched it off

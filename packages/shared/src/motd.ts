@@ -4,6 +4,11 @@
 
 /** So breit ist die Beschreibung in der Serverliste (Pixel der Spielschrift). */
 export const MOTD_WIDTH = 270;
+/**
+ * Zentriert wird auf etwas weniger Breite: große Server (GommeHD, HugoSMP) stehen alle ein paar
+ * Pixel links der echten Mitte, daneben wirkte genau mittig zu weit rechts.
+ */
+export const MOTD_CENTER_WIDTH = 256;
 const SPACE = 4;
 // Breite inklusive Abstand danach, wie in der Standardschrift von Minecraft. Alles andere: 6.
 const NARROW: Record<string, number> = {
@@ -56,7 +61,7 @@ export function centerMotd(motd: string): string {
       bold = measure(line, carried).bold;
       if (!line) return line;
       const space = SPACE + (carried ? 1 : 0);
-      const pad = Math.max(0, Math.round((MOTD_WIDTH - motdLineWidth(line, carried)) / 2 / space));
+      const pad = Math.max(0, Math.round((MOTD_CENTER_WIDTH - motdLineWidth(line, carried)) / 2 / space));
       if (pad === 0) return line;
       return (i === 0 ? '§r' : '') + ' '.repeat(pad) + line;
     })

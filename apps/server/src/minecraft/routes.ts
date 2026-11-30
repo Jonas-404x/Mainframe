@@ -18,8 +18,9 @@ import { Transform, type Readable } from 'node:stream';
 import { actionCommands, commandFailed, createSkinCache, isPlayerName, isUuid, listPlayers, OFFLINE_ACTIONS, parseListUuids, PLAYER_ACTIONS, playerDir, readStats, safeLevelName } from './players.ts';
 import { isIp, liveVitals, readBannedIps, readChat } from './player-info.ts';
 import { playerVitals, readNbt } from './nbt.ts';
-import type { MinecraftBannedIp, MinecraftChatLine, MinecraftPlayerAction, MinecraftPlayers, MinecraftPlayerVitals } from '@mainframe/shared';
+import type { MinecraftBadges, MinecraftBannedIp, MinecraftChatLine, MinecraftPlayerAction, MinecraftPlayers, MinecraftPlayerVitals } from '@mainframe/shared';
 import { USER_AGENT } from './logic.ts';
+import { assignBadge, parseTeamList, readBadges, saveBadgeList, teamCommands } from './badges.ts';
 
 export interface MinecraftDeps {
   fetchImpl?: typeof fetch;
@@ -488,6 +489,57 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
       }
       app.events?.add('info', `Minecraft: ${action} ${name}${action === 'tp' && target && isPlayerName(target) ? ` → ${target}` : ''}`);
       return { output: outputs.join('\n') };
+    });
+
+    // Badges: liegen neben dem Datenordner, im Spiel als Teams.
+    const badgeDir = () => path.dirname(dataDir());
+    let badgeQueue: Promise<unknown> = Promise.resolve();
+    let badgesAppliedFor: number | null = null;
+    /** Teams im Spiel angleichen. false: Server aus oder antwortet nicht (dann beim nächsten Start). */
+    const applyBadges = (): Promise<boolean> => {
+      const run = badgeQueue.catch(() => {}).then(async () => {
+        const me = (await engine.list()).find((a) => a.id === MINECRAFT_ID);
+        if (me?.state !== 'running') return false;
+        const list = await rcon('team list');
+        if (list === null) return false;
+        for (const c of teamCommands(await readBadges(badgeDir()), parseTeamList(list))) {
+          if ((await rcon(c)) === null) return false;
+        }
+        badgesAppliedFor = await startedAt();
+        return true;
+      });
+      badgeQueue = run;
+      return run;
+    };
+    // Nach jedem Start (auch Weltwechsel) einmal nachziehen, sobald RCON antwortet.
+    const badgeWatcher = setInterval(() => {
+      void (async () => {
+        const at = await startedAt();
+        if (at === null || at === badgesAppliedFor) return;
+        const data = await readBadges(badgeDir());
+        if (data.badges.length === 0) { badgesAppliedFor = at; return; }
+        await applyBadges();
+      })().catch(() => {});
+    }, 20_000);
+    badgeWatcher.unref?.();
+    app.addHook('onClose', async () => clearInterval(badgeWatcher));
+
+    app.get('/api/minecraft/badges', async (): Promise<MinecraftBadges> => {
+      await installedApp();
+      return readBadges(badgeDir());
+    });
+
+    app.put<{ Body: { badges?: unknown } | undefined }>('/api/minecraft/badges', async (req) => {
+      await installedApp();
+      const saved = await saveBadgeList(badgeDir(), req.body?.badges);
+      app.events?.add('info', 'Minecraft: Badges geändert');
+      return { ...saved, applied: await applyBadges() };
+    });
+
+    app.put<{ Params: { uuid: string }; Body: { badge?: unknown } | undefined }>('/api/minecraft/players/:uuid/badge', async (req) => {
+      const p = await knownPlayer(req.params.uuid);
+      const saved = await assignBadge(badgeDir(), p.uuid, p.name, req.body?.badge ?? null);
+      return { ...saved, applied: await applyBadges() };
     });
   };
 }
