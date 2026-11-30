@@ -24,6 +24,7 @@ import { assignBadge, parseTeamList, readBadges, saveBadgeList, teamCommands } f
 import { backupDir, backupName, backupSlug, collectFiles, listBackups, parseBackupName, removeBackup, rotateBackups, worldFolders, writeBackupZip, type BackupPlace } from './backups.ts';
 import { listDir, makeDir, MAX_FILE_UPLOAD, openForDownload, readText, removeEntry, renameEntry, splitPath, uploadFile, writeText } from './file-browser.ts';
 import { isDue, markRun, readSchedules, saveSchedules, WINDOW_MIN } from './schedules.ts';
+import { broadcastCommand, MAX_BROADCAST_TEXT, nextBroadcast, readBroadcasts, saveBroadcasts } from './broadcasts.ts';
 
 export interface MinecraftDeps {
   fetchImpl?: typeof fetch;
@@ -655,8 +656,28 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
         restartPending = false;
       }
     };
+    // Geplante Nachrichten: Zeiten nur im Speicher. Nach einem Neustart von Mainframe beginnt der Abstand neu.
+    const broadcastLast = new Map<string, number>();
+    let broadcastAny = 0;
+    const tickBroadcasts = async (now: number) => {
+      const list = await readBroadcasts(badgeDir());
+      const me = (await engine.list()).find((a) => a.id === MINECRAFT_ID);
+      if (me?.state !== 'running' || me.busy) {
+        // Server aus: Abstand beim nächsten Start neu beginnen, sonst kämen alle Nachrichten auf einmal.
+        broadcastLast.clear();
+        return;
+      }
+      const next = nextBroadcast(list, broadcastLast, broadcastAny, now);
+      if (!next) return;
+      const counts = parseList((await rcon('list')) ?? '');
+      // Niemand da: als gesendet zählen, damit sie nicht sofort beim ersten Spieler kommt.
+      broadcastLast.set(next.id, now);
+      if (!counts || counts.online === 0) return;
+      if ((await rcon(broadcastCommand(next.text))) !== null) broadcastAny = now;
+    };
     const tickSchedules = async (now = new Date()) => {
       if (!(await engine.list()).some((a) => a.id === MINECRAFT_ID)) return;
+      await tickBroadcasts(now.getTime()).catch(() => {});
       const s = await readSchedules(badgeDir());
       if (s.backup.enabled && !worldBusy && isDue(now, s.backup.time, s.lastRun.backup, WINDOW_MIN.backup)) {
         // Erst bei Erfolg als erledigt merken: so versucht er es im Zeitfenster nochmal (Platte weg, Server startet gerade).
@@ -740,6 +761,30 @@ export function registerMinecraft(engine: AppEngine, deps: MinecraftDeps = {}): 
       app.events?.add('info', 'Minecraft: Zeitpläne geändert');
       return { schedules: { backup: s.backup, restart: s.restart }, lastRun: s.lastRun };
     });
+    app.get('/api/minecraft/broadcasts', async () => {
+      await installedApp();
+      return readBroadcasts(badgeDir());
+    });
+
+    app.put<{ Body: unknown }>('/api/minecraft/broadcasts', async (req) => {
+      await installedApp();
+      const list = await saveBroadcasts(badgeDir(), req.body);
+      app.events?.add('info', 'Minecraft: Chat-Nachrichten geändert');
+      return list;
+    });
+
+    // Einmal sofort senden, zum Ausprobieren.
+    app.post<{ Body: { text?: unknown } }>('/api/minecraft/broadcasts/send', async (req) => {
+      await installedApp();
+      const raw = req.body?.text;
+      const text = typeof raw === 'string' ? raw.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim() : '';
+      if (!text || text.length > MAX_BROADCAST_TEXT) throw new MainframeError('invalid_input', `Text mit höchstens ${MAX_BROADCAST_TEXT} Zeichen.`, 400);
+      const me = await installedApp();
+      if (me.state !== 'running') throw new MainframeError('not_running', 'Der Server ist aus.', 409);
+      if ((await rcon(broadcastCommand(text))) === null) throw new MainframeError('not_ready', 'Der Server hat nicht geantwortet. Versuch es gleich nochmal.', 409);
+      return { ok: true };
+    });
+
     // Dateibrowser im Serverordner.
     const PROTECTED = ['server.properties', 'eula.txt'];
     const fileBase = async () => { await installedApp(); const b = dataDir(); await assertRealDir(b); return b; };

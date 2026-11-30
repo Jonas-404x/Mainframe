@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Scheduled chat messages
+
+- **Nachrichten im Chat** on the Zeitpläne page: up to 10 short messages the server posts in the game chat every 15 minutes up to every 4 hours, for example a Discord invite. Each one can be switched off or sent once right away to try it
+- Messages only go out while someone is playing, and never more than one every 2 minutes, so the chat stays readable
+
 ### Leaderboard
 
 - **New Bestenliste page** in the Minecraft tab: all players ranked by play time, mined blocks, mob kills, distance, jumps, deaths or PvP kills, with heads and a bar for each

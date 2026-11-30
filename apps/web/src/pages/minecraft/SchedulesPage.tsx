@@ -1,4 +1,5 @@
 import { Archive, RefreshCw } from 'lucide-react';
+import { BroadcastsCard } from './BroadcastsCard.tsx';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { MinecraftBackups, MinecraftSchedules } from '@mainframe/shared';
 import { api, errorText } from '../../api/client.ts';
@@ -53,6 +54,7 @@ export function SchedulesPage() {
 
   if (!form || !data) return msg ? <p className="error" role="alert">{msg.text}</p> : <p className="hint">Wird geladen …</p>;
   return (
+    <div className="stack">
     <form className="stack" onSubmit={(e) => void save(e)}>
       <section className="card stack" aria-labelledby="mc-sched-backup">
         <div className="mc-arow">
@@ -96,5 +98,7 @@ export function SchedulesPage() {
         <button type="submit" className="button button-primary" disabled={busy || !dirty || !valid}>{busy ? '…' : 'Speichern'}</button>
       </div>
     </form>
+    <BroadcastsCard />
+    </div>
   );
 }

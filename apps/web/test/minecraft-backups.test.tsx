@@ -19,7 +19,7 @@ const base: MinecraftBackups = {
 
 function renderWith(page: 'backups' | 'schedules', data: MinecraftBackups, extra: Record<string, (b: unknown) => { status?: number; json?: unknown }> = {}) {
   const app: InstalledApp = { id: 'minecraft', name: 'Minecraft', state: 'running', error: null, webUiUrl: null, installedAt: '' };
-  const calls = mockApi({ 'GET /api/minecraft/backups': () => ({ json: data }), ...extra });
+  const calls = mockApi({ 'GET /api/minecraft/backups': () => ({ json: data }), 'GET /api/minecraft/broadcasts': () => ({ json: [] }), ...extra });
   const ctx = { app, logEpoch: 0, reload: async () => {}, bumpEpoch: () => {} } as unknown as MinecraftCtx;
   render(<MinecraftContext.Provider value={ctx}>{page === 'backups' ? <BackupsPage /> : <SchedulesPage />}</MinecraftContext.Provider>);
   return calls;
@@ -70,12 +70,35 @@ describe('Zeitpläne-Seite', () => {
     const calls = renderWith('schedules', base, {
       'PUT /api/minecraft/schedules': (b) => ({ json: { schedules: b, lastRun: {} } }),
     });
-    const save = await screen.findByRole('button', { name: 'Speichern' });
+    const [save] = await screen.findAllByRole('button', { name: 'Speichern' });
     expect(save).toBeDisabled();
     await user.click(screen.getByRole('switch', { name: 'Tägliches Backup' }));
-    await user.click(save);
+    await user.click(save!);
     expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ backup: { enabled: true, time: '04:00', keep: 7 }, restart: { enabled: false, time: '05:00' } });
     expect(await screen.findByText('Gespeichert.')).toBeInTheDocument();
     expect(screen.getByText(/Ist der Server aus, bleibt er aus/)).toBeInTheDocument();
+  });
+});
+
+describe('Chat-Nachrichten', () => {
+  it('legt eine Nachricht an, speichert und sendet zum Ausprobieren', async () => {
+    const user = userEvent.setup();
+    const calls = renderWith('schedules', base, {
+      'PUT /api/minecraft/broadcasts': (b) => ({ json: (b as { id: string }[]).map((x, i) => ({ ...x, id: `id-${i}` })) }),
+      'POST /api/minecraft/broadcasts/send': () => ({ json: { ok: true } }),
+    });
+    const card = (await screen.findByRole('heading', { name: 'Nachrichten im Chat' })).closest('form')!;
+    expect(await within(card).findByText(/Noch keine/)).toBeInTheDocument();
+    await user.click(within(card).getByRole('button', { name: 'Nachricht' }));
+    const save = within(card).getByRole('button', { name: 'Speichern' });
+    expect(save).toBeDisabled();
+    await user.type(within(card).getByRole('textbox', { name: 'Nachricht 1' }), 'Discord: discord.gg/abc');
+    await user.click(save);
+    const put = calls.find((c) => c.method === 'PUT' && c.path === '/api/minecraft/broadcasts');
+    expect(put?.body).toEqual([expect.objectContaining({ text: 'Discord: discord.gg/abc', everyMin: 60, enabled: true })]);
+    expect(await within(card).findByText('Gespeichert.')).toBeInTheDocument();
+    await user.click(within(card).getByRole('button', { name: 'Nachricht 1 jetzt senden' }));
+    expect(await within(card).findByText('Im Chat gesendet.')).toBeInTheDocument();
+    expect(calls.find((c) => c.path === '/api/minecraft/broadcasts/send')?.body).toEqual({ text: 'Discord: discord.gg/abc' });
   });
 });

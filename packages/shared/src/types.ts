@@ -471,6 +471,14 @@ export interface MinecraftSchedules {
   restart: { enabled: boolean; time: string };
 }
 
+/** Geplante Chat-Nachricht. everyMin: 15, 30, 60, 120 oder 240. */
+export interface MinecraftBroadcast {
+  id: string;
+  text: string;
+  everyMin: number;
+  enabled: boolean;
+}
+
 export interface MinecraftBackups {
   /** false: Festplatte nicht eingebunden. */
   diskMounted: boolean;
