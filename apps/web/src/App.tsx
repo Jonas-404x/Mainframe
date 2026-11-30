@@ -8,6 +8,7 @@ import { Shell } from './layout/Shell.tsx';
 import { Apps } from './pages/Apps.tsx';
 import { AuthScreen } from './pages/AuthScreen.tsx';
 import { Details } from './pages/Details.tsx';
+import { Files } from './pages/Files.tsx';
 import { Minecraft } from './pages/Minecraft.tsx';
 import { Overview } from './pages/Overview.tsx';
 import { Services } from './pages/Services.tsx';
@@ -47,6 +48,7 @@ function Inside({ socketFactory, onLoggedOut }: { socketFactory: (url: string) =
             <Route path="/dienste/*" element={<Services />} />
             <Route path="/details/:metric" element={<Details />} />
             <Route path="/minecraft/*" element={<Minecraft />} />
+            <Route path="/dateien" element={<Files />} />
             <Route path="/settings/*" element={<SettingsLayout onLoggedOut={onLoggedOut} />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
