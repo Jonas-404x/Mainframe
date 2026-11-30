@@ -20,6 +20,7 @@ const pages = [
   { path: '/dienste/internet', name: 'Internet' },
   { path: '/apps', name: 'Apps' },
   { path: '/minecraft', name: 'Minecraft' },
+  { path: '/dateien', name: 'Dateien' },
   { path: '/settings', name: 'Einstellungen' },
 ];
 

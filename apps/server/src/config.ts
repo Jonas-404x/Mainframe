@@ -36,7 +36,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const shareRoot = path.posix.resolve(env.MAINFRAME_SHARE_ROOT ?? '/mnt/hdd/Mainframe');
   const shareMount = path.posix.resolve(env.MAINFRAME_SHARE_MOUNT ?? '/mnt/hdd');
 
-  const filesRoot = env.MAINFRAME_FILES_ROOT ? path.posix.resolve(env.MAINFRAME_FILES_ROOT) : shareRoot;
+  const filesRoot = env.MAINFRAME_FILES_ROOT ? path.resolve(env.MAINFRAME_FILES_ROOT) : shareRoot;
 
   return { dataRoot, port, dev, catalogDir, webDistDir, shareRoot, shareMount, filesRoot };
 }
