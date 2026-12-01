@@ -24,6 +24,7 @@ function fakeShare() {
         f.disabled++;
         return off;
       },
+      sync: async () => false,
     } satisfies ShareService,
   };
   return f;
@@ -94,9 +95,9 @@ describe('Freigabe-Routen', () => {
 });
 
 describe('Freigabe-Pfade in der Konfiguration', () => {
-  it('nimmt /mnt/hdd/Mainframe als Standard', () => {
+  it('gibt standardmäßig die ganze Platte /mnt/hdd frei', () => {
     const c = loadConfig({});
-    expect(c.shareRoot).toBe('/mnt/hdd/Mainframe');
+    expect(c.shareRoot).toBe('/mnt/hdd');
     expect(c.shareMount).toBe('/mnt/hdd');
   });
 

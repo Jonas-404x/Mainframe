@@ -122,9 +122,40 @@ describe('ShareService.enable', () => {
   });
 });
 
+describe('ShareService: ganze Festplatte', () => {
+  it('gibt die ganze Festplatte frei, ohne einen Ordner anzulegen', async () => {
+    const f = fake({ root: MOUNT, dir: 'dir' });
+    const s = await f.service.enable('geheim123');
+    expect(s.enabled).toBe(true);
+    expect(f.calls.some((c) => c.startsWith('mkdir'))).toBe(false);
+    expect(await f.sys.readConf()).toMatch(/^ {3}path = \/mnt\/hdd$/m);
+  });
+
+  it('sync zieht eine eingeschaltete Freigabe auf den neuen Ordner um, ohne Passwort', async () => {
+    const old = fake({ dir: 'dir' });
+    await old.service.enable('geheim123');
+    const f = fake({ root: MOUNT, dir: 'dir' });
+    await f.sys.writeConfChecked(await old.sys.readConf());
+    await f.sys.run('systemctl', ['enable', '--now', 'smbd']);
+    f.calls.length = 0;
+    expect(await f.service.sync()).toBe(true);
+    expect(await f.sys.readConf()).toMatch(/^ {3}path = \/mnt\/hdd$/m);
+    expect(f.calls.map((c) => c.replace(/^write \d+$/, 'write'))).toEqual(['write', 'run smbcontrol smbd reload-config']);
+    f.calls.length = 0;
+    expect(await f.service.sync()).toBe(false);
+    expect(f.calls).toEqual([]);
+  });
+
+  it('sync lässt eine ausgeschaltete Freigabe aus', async () => {
+    const f = fake({ root: MOUNT, dir: 'dir' });
+    expect(await f.service.sync()).toBe(false);
+    expect(f.calls).toEqual([]);
+  });
+});
+
 describe('ShareService.enable: Ort und Besitzer', () => {
-  for (const root of ['/mnt/hdd', '/srv/x', '/mnt/hdd/a/b']) {
-    it(`verweigert ${root}, weil es kein direkter Unterordner der Festplatte ist`, async () => {
+  for (const root of ['/srv/x', '/mnt/hdd/a/b', '/mnt']) {
+    it(`verweigert ${root}, weil es weder die Festplatte noch ein direkter Unterordner ist`, async () => {
       const f = fake({ root });
       await expect(f.service.enable('geheim123')).rejects.toMatchObject({ code: 'share_path_invalid' });
       expect(f.calls.some((c) => c.startsWith('mkdir') || c.startsWith('write'))).toBe(false);

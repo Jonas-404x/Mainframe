@@ -10,6 +10,12 @@ export interface ShareService {
   enable(password: string): Promise<ShareStatus>;
   /** Nimmt die Freigabe weg und stoppt smbd. Dateien bleiben, wie sie sind. */
   disable(): Promise<ShareStatus>;
+  /**
+   * Ist die Freigabe an, aber zeigt sie auf einen anderen Ordner als eingestellt (oder fehlt eine
+   * neue Option), wird nur die Datei neu geschrieben und Samba neu geladen. Kein Passwort nötig.
+   * true, wenn etwas geändert wurde.
+   */
+  sync(): Promise<boolean>;
 }
 
 export function createShareService(sys: ShareSystem, o: { root: string; mount: string }): ShareService {
@@ -44,13 +50,23 @@ export function createShareService(sys: ShareSystem, o: { root: string; mount: s
     if (!s.available) throw new MainframeError('share_unavailable', 'Die Freigabe gibt es nur auf dem Server mit installiertem Samba.', 409);
     if (!s.diskMounted) throw new MainframeError('disk_missing', 'Die Festplatte ist nicht angeschlossen.', 409);
     const invalid = () => new MainframeError('share_path_invalid', 'Der Freigabe-Ordner ist kein normaler Ordner auf der Festplatte.', 409);
-    // Nur ein direkter Unterordner der Festplatte, nie die ganze Platte oder etwas daneben.
-    if (o.root === o.mount || path.posix.dirname(o.root) !== o.mount) throw invalid();
+    // Die ganze Platte oder ein direkter Unterordner, nie etwas daneben.
+    if (o.root !== o.mount && path.posix.dirname(o.root) !== o.mount) throw invalid();
     // Geschrieben wird als Besitzer der Festplatte (uid= der Einhängeoptionen), nie als root.
     const owner = await sys.owner(o.mount);
     const badOwner = () =>
       new MainframeError('share_owner_invalid', 'Der Freigabe-Ordner gehört nicht dem Besitzer der Festplatte. Prüfe die Einhängeoptionen (uid=1000).', 409);
     if (owner.uid === 0 || owner.gid === 0) throw badOwner();
+    await writeConf(owner, invalid, badOwner);
+    await sys.run('smbpasswd', ['-s', '-a', SHARE_USER], `${password}\n${password}\n`);
+    await sys.run('smbpasswd', ['-e', SHARE_USER]);
+    await sys.run('systemctl', ['enable', '--now', 'smbd']);
+    await sys.run('smbcontrol', ['smbd', 'reload-config']);
+    return status();
+  }
+
+  /** Prüft Ordner und Besitzer und schreibt die Freigabe-Datei. */
+  async function writeConf(owner: { user: string; group: string; uid: number; gid: number }, invalid: () => MainframeError, badOwner: () => MainframeError): Promise<void> {
     const kind = await sys.inspectDir(o.root);
     if (kind === 'other') throw invalid();
     if (kind === 'missing') await sys.mkdir(o.root, owner.uid, owner.gid);
@@ -62,11 +78,21 @@ export function createShareService(sys: ShareSystem, o: { root: string; mount: s
     await sys.writeConfChecked(
       renderShareConf({ path: o.root, mount: o.mount, forceUser: owner.user, forceGroup: owner.group, subnet: lanSubnet(lan.ip, lan.netmask) }),
     );
-    await sys.run('smbpasswd', ['-s', '-a', SHARE_USER], `${password}\n${password}\n`);
-    await sys.run('smbpasswd', ['-e', SHARE_USER]);
-    await sys.run('systemctl', ['enable', '--now', 'smbd']);
+  }
+
+  async function sync(): Promise<boolean> {
+    const s = await status();
+    if (!s.available || !s.enabled || !s.diskMounted) return false;
+    const owner = await sys.owner(o.mount);
+    if (owner.uid === 0 || owner.gid === 0) return false;
+    const lan = sys.lan();
+    if (!lan) return false;
+    const want = renderShareConf({ path: o.root, mount: o.mount, forceUser: owner.user, forceGroup: owner.group, subnet: lanSubnet(lan.ip, lan.netmask) });
+    if ((await sys.readConf()) === want) return false;
+    const fail = () => new MainframeError('share_path_invalid', 'Der Freigabe-Ordner ist kein normaler Ordner auf der Festplatte.', 409);
+    await writeConf(owner, fail, fail);
     await sys.run('smbcontrol', ['smbd', 'reload-config']);
-    return status();
+    return true;
   }
 
   async function disable(): Promise<ShareStatus> {
@@ -75,5 +101,5 @@ export function createShareService(sys: ShareSystem, o: { root: string; mount: s
     return status();
   }
 
-  return { status, enable: (pw) => serial(() => enable(pw)), disable: () => serial(disable) };
+  return { status, enable: (pw) => serial(() => enable(pw)), disable: () => serial(disable), sync: () => serial(sync) };
 }

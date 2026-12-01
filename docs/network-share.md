@@ -5,9 +5,12 @@ drive (for example `M:`) in the Windows Explorer. It uses Samba from Ubuntu.
 
 ## What is shared
 
-- Only the folder `/mnt/hdd/Mainframe` (change with `MAINFRAME_SHARE_ROOT`; the disk's mount point
-  is `MAINFRAME_SHARE_MOUNT`, default `/mnt/hdd`). Create any subfolders you like inside it.
-- Everything else on the disk stays invisible on the network.
+- The whole disk `/mnt/hdd`, read and write (change with `MAINFRAME_SHARE_ROOT`, for example to
+  `/mnt/hdd/Mainframe` to share only one folder; the disk's mount point is `MAINFRAME_SHARE_MOUNT`).
+  When the setting changes, Mainframe moves a share that is switched on at the next start, without
+  asking for the password again.
+- Deleting in the Explorer moves files into the folder `Papierkorb` on the disk (with the folder
+  structure kept), so nothing is gone for good by mistake. Empty it by hand when you are sure.
 - Access only from the server's own LAN subnet and Tailscale (`100.64.0.0/10`), with the user
   `mainframe-share` and a password you choose. No guest access, SMB 3 only.
 - If the disk is not mounted, the share refuses connections, so files never land on the SSD by

@@ -168,11 +168,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     events,
     delayMs: deps.powerDelayMs,
   });
-  registerShareRoutes(app, {
-    share: deps.share ?? createShareService(createRealShareSystem(), { root: deps.config.shareRoot, mount: deps.config.shareMount }),
-    db: deps.db,
-    events,
-  });
+  const share = deps.share ?? createShareService(createRealShareSystem(), { root: deps.config.shareRoot, mount: deps.config.shareMount });
+  registerShareRoutes(app, { share, db: deps.db, events });
+  // Neuer Freigabe-Ordner in der Einstellung: eine eingeschaltete Freigabe zieht beim Start mit um.
+  void share
+    .sync()
+    .then((changed) => changed && events.add('info', `Netzwerkfreigabe zeigt jetzt auf ${deps.config.shareRoot}`))
+    .catch((err: unknown) => app.log.warn({ err }, 'Netzwerkfreigabe ließ sich nicht anpassen'));
   const shareSystem = createRealShareSystem();
   registerFilesRoutes(app, {
     files:
