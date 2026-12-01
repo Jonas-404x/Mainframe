@@ -7,6 +7,8 @@ PC) can be changed, everything else on the disk can be opened and downloaded but
 ## What you can do
 
 - Open folders, see size and date, download files (a click on the file).
+- Download a whole folder as a ZIP (the archive button on the folder row), also in read-only
+  folders. It is streamed without compression, so big folders start at once.
 - Upload one or many files (button, or drag them onto the card). A file with the same name asks
   before it is replaced. Up to 20 GB per file, never more than the free space.
 - Create folders and rename items.

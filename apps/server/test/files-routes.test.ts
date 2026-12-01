@@ -47,6 +47,7 @@ describe('Dateien-Routen', () => {
       ['POST', '/api/files/trash/restore'],
       ['DELETE', '/api/files/trash?all=1'],
       ['GET', '/api/files/usage'],
+      ['GET', '/api/files/zip?path=Fotos'],
     ];
     for (const [method, url] of routes) {
       const res = await app.inject({ method: method as 'GET', url });
@@ -135,6 +136,18 @@ describe('Dateien-Routen', () => {
     expect(all.statusCode).toBe(200);
     expect((await app.inject({ method: 'GET', url: '/api/files/trash', headers: { cookie } })).json().items).toEqual([]);
     expect(await fs.readdir(share)).toEqual(['.mainframe-trash']);
+  });
+
+  it('lädt einen Ordner als ZIP herunter', async () => {
+    const { app, cookie } = await setup();
+    await fs.writeFile(path.join(share, 'Fotos', 'ä.jpg'), 'JPEG');
+    const res = await app.inject({ method: 'GET', url: '/api/files/zip?path=Fotos', headers: { cookie } });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toBe('application/zip');
+    expect(res.headers['content-disposition']).toContain("filename*=UTF-8''Fotos.zip");
+    expect(res.rawPayload.subarray(0, 4).toString('hex')).toBe('504b0304');
+    const bad = await app.inject({ method: 'GET', url: '/api/files/zip?path=..%2F', headers: { cookie } });
+    expect(bad.statusCode).toBe(400);
   });
 
   it('liefert den Speicherplatz', async () => {

@@ -1,4 +1,4 @@
-import { ChevronRight, Download, File, Folder, FolderPlus, HardDrive, Link2, Lock, Pencil, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { ChevronRight, Download, File, FileArchive, Folder, FolderPlus, HardDrive, Link2, Lock, Pencil, RotateCcw, Trash2, Upload } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
 import type { FileEntry, FilesUsage, TrashItem } from '@mainframe/shared';
 import { api, errorText, uploadFile } from '../api/client.ts';
@@ -257,6 +257,11 @@ function Browser({ onChange, version }: { onChange: () => void; version: number 
                   {e.type === 'file' && (
                     <a className="button icon-button" href={`/api/files/download?path=${q(p)}`} download aria-label={`${e.name} herunterladen`}>
                       <Download size={16} aria-hidden="true" />
+                    </a>
+                  )}
+                  {e.type === 'dir' && (
+                    <a className="button icon-button" href={`/api/files/zip?path=${q(p)}`} download aria-label={`${e.name} als ZIP herunterladen`} title="Als ZIP herunterladen">
+                      <FileArchive size={16} aria-hidden="true" />
                     </a>
                   )}
                   {!e.readOnly && e.type !== 'link' && (
