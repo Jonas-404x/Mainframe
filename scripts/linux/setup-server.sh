@@ -208,7 +208,7 @@ Environment=MAINFRAME_PORT=$PORT
 Environment=MAINFRAME_DATA_ROOT=$DATA_DIR
 Environment=MAINFRAME_WEB_DIST=$APP_DIR/apps/web/dist
 Environment=MAINFRAME_SHARE_MOUNT=$HDD_MOUNT
-Environment=MAINFRAME_SHARE_ROOT=$HDD_MOUNT/Mainframe
+Environment=MAINFRAME_SHARE_ROOT=$HDD_MOUNT
 ExecStart=/usr/bin/node apps/server/src/index.ts
 Restart=always
 RestartSec=3
