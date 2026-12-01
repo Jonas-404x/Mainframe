@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Network share: the whole disk
+
+- **Drive `M:` now shows the whole disk**, read and write, instead of only the `Mainframe` folder (`MAINFRAME_SHARE_ROOT` defaults to `/mnt/hdd`). A share that is already on moves over at the next Mainframe start, no new password needed
+- **Explorer deletes go to `Papierkorb`** on the disk (Samba recycle, folder structure and versions kept) instead of being gone at once
+- Dateien in Mainframe can now change everything on the disk too; Minecraft backups stay in `Mainframe/Minecraft-Backups`
+
 ### Files: folders as ZIP
 
 - **Download a whole folder** in Dateien with the new ZIP button on each folder row, also in the read-only folders. The ZIP is streamed without compression (photos and videos are already packed), so it starts at once and runs as fast as the disk; links and Mainframe's own trash are left out

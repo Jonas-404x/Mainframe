@@ -30,13 +30,13 @@ const engine = createAppEngine({
 });
 
 registerAdguardHook(engine);
-// Backups landen im Netzlaufwerk-Ordner auf der USB-Festplatte (auf dem PC sichtbar).
+// Backups landen im Ordner „Mainframe“ auf der USB-Festplatte (auf dem PC unter M:\Mainframe sichtbar).
 const minecraftRoutes = registerMinecraft(engine, {
   backup: {
-    dir: path.join(config.shareRoot, 'Minecraft-Backups'),
+    dir: path.join(config.shareMount, 'Mainframe', 'Minecraft-Backups'),
     mount: config.shareMount,
     isMounted: createRealShareSystem().isMounted,
-    label: 'Netzlaufwerk Mainframe › Minecraft-Backups',
+    label: 'Netzlaufwerk Mainframe › Mainframe › Minecraft-Backups',
   },
 });
 // Schlüssel für den Server-Monitor: einmal anlegen, dann bleibt er (siehe docs/server-monitor.md).

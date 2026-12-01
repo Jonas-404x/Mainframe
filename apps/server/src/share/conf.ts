@@ -55,6 +55,13 @@ export function renderShareConf(o: { path: string; mount: string; forceUser: str
     // Ohne eingehängte Festplatte keine Verbindung: sonst landen Dateien auf der SSD.
     `   root preexec = /usr/bin/mountpoint -q ${safe(o.mount, 'mount')}`,
     '   root preexec close = yes',
+    // Im Explorer Gelöschtes landet im Ordner „Papierkorb“ der Platte statt sofort weg zu sein.
+    '   vfs objects = recycle',
+    '   recycle:repository = Papierkorb',
+    '   recycle:keeptree = yes',
+    '   recycle:versions = yes',
+    '   recycle:touch = yes',
+    '   recycle:directory_mode = 0755',
     '',
   ].join('\n');
 }

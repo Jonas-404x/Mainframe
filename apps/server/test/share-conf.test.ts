@@ -21,6 +21,10 @@ describe('renderShareConf', () => {
       '   hosts deny = ALL',
       '   root preexec = /usr/bin/mountpoint -q /mnt/hdd',
       '   root preexec close = yes',
+      '   vfs objects = recycle',
+      '   recycle:repository = Papierkorb',
+      '   recycle:keeptree = yes',
+      '   recycle:versions = yes',
     ]) {
       expect(lines).toContain(l);
     }

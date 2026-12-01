@@ -43,3 +43,9 @@ describe('Dateien-Stammordner', () => {
     expect(loadConfig({ MAINFRAME_SHARE_MOUNT: '/mnt/usb' }).filesRoot).toBe('/mnt/usb');
   });
 });
+
+describe('Freigabe-Ordner', () => {
+  it('ist standardmäßig die ganze Festplatte', () => {
+    expect(loadConfig({}).shareRoot).toBe('/mnt/hdd');
+  });
+});
