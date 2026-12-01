@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Files: the whole disk
+
+- **Dateien now opens the whole disk** (`MAINFRAME_FILES_ROOT` defaults to `MAINFRAME_SHARE_MOUNT`): the older folders next to the share can be opened and every file downloaded. They stay read-only (lock, "Nur lesen"); uploads, new folders, rename and delete still only work inside the share folder
+
 ### Fix: the server shows up under "Netzwerk" in the Windows Explorer
 
 - NetBIOS is off on purpose, so Windows had no way to discover the server: the share only worked when typed in by hand or mapped as a drive, and the server never appeared under "Netzwerk"

@@ -36,3 +36,10 @@ describe('loadConfig', () => {
     }
   });
 });
+
+describe('Dateien-Stammordner', () => {
+  it('ist standardmäßig die ganze Festplatte', () => {
+    expect(loadConfig({}).filesRoot).toBe('/mnt/hdd');
+    expect(loadConfig({ MAINFRAME_SHARE_MOUNT: '/mnt/usb' }).filesRoot).toBe('/mnt/usb');
+  });
+});
