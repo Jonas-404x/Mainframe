@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Files: folders as ZIP
+
+- **Download a whole folder** in Dateien with the new ZIP button on each folder row, also in the read-only folders. The ZIP is streamed without compression (photos and videos are already packed), so it starts at once and runs as fast as the disk; links and Mainframe's own trash are left out
+
 ### Files: the whole disk
 
 - **Dateien now opens the whole disk** (`MAINFRAME_FILES_ROOT` defaults to `MAINFRAME_SHARE_MOUNT`): the older folders next to the share can be opened and every file downloaded. They stay read-only (lock, "Nur lesen"); uploads, new folders, rename and delete still only work inside the share folder

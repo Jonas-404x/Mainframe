@@ -27,6 +27,16 @@ export function registerFilesRoutes(app: FastifyInstance, d: { files: FilesServi
       .send(handle.createReadStream());
   });
 
+  app.get<{ Querystring: { path?: string } }>('/api/files/zip', async (req, reply) => {
+    const { name, stream } = await files.zipFolder(req.query.path);
+    events.add('info', `Dateien: ${parsePath(req.query.path).join('/')} als ZIP heruntergeladen`);
+    return reply
+      .header('content-disposition', `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`)
+      .header('cache-control', 'no-store')
+      .type('application/zip')
+      .send(stream);
+  });
+
   app.register(async (scope) => {
     scope.addContentTypeParser('application/octet-stream', (_req, payload, done) => done(null, payload));
     scope.put<{ Querystring: { path?: string; name?: string; overwrite?: string } }>('/api/files/upload', { bodyLimit: MAX_UPLOAD }, async (req) => {

@@ -104,6 +104,14 @@ describe('Seite Dateien', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/files/trash?all=1')).toBe(true));
   });
 
+  it('bietet Ordner als ZIP an, auch geschützte', async () => {
+    renderFiles({
+      'GET /api/files?path=': () => ({ json: { path: '', writable: false, entries: [{ name: 'Main PC Daten', type: 'dir', size: null, modified: T, readOnly: true }] } }),
+    });
+    const link = await screen.findByRole('link', { name: 'Main PC Daten als ZIP herunterladen' });
+    expect(link).toHaveAttribute('href', '/api/files/zip?path=Main%20PC%20Daten');
+  });
+
   it('legt einen Ordner an', async () => {
     const user = userEvent.setup();
     const calls = renderFiles();

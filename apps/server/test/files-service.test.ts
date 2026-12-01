@@ -290,3 +290,51 @@ describe('Dateien: Speicherplatz', () => {
     expect(await shareService().usage()).toMatchObject({ mounted: false, folders: [], computing: false });
   });
 });
+
+async function zipNames(stream: NodeJS.ReadableStream): Promise<Record<string, string>> {
+  const chunks: Buffer[] = [];
+  for await (const c of stream) chunks.push(c as Buffer);
+  const yauzl = (await import('yauzl')).default;
+  const zip = await new Promise<import('yauzl').ZipFile>((res, rej) => yauzl.fromBuffer(Buffer.concat(chunks), { lazyEntries: true }, (e, z) => (e ? rej(e) : res(z!))));
+  const out: Record<string, string> = {};
+  await new Promise<void>((res, rej) => {
+    zip.on('entry', (entry: import('yauzl').Entry) => {
+      zip.openReadStream(entry, async (e, s) => {
+        if (e) return rej(e);
+        const parts: Buffer[] = [];
+        for await (const c of s!) parts.push(c as Buffer);
+        out[entry.fileName] = Buffer.concat(parts).toString();
+        zip.readEntry();
+      });
+    });
+    zip.on('end', () => res());
+    zip.on('error', rej);
+    zip.readEntry();
+  });
+  return out;
+}
+
+describe('Dateien: Ordner als ZIP', () => {
+  it('packt einen Ordner mit Unterordnern, ohne Links', async () => {
+    await fs.mkdir(path.join(share, 'Fotos', 'Urlaub'));
+    await fs.writeFile(path.join(share, 'Fotos', 'Urlaub', 'a.txt'), 'aaa');
+    fsSync.symlinkSync(outside, path.join(share, 'Fotos', 'raus'), 'junction');
+    const { name, stream } = await shareService().zipFolder('Fotos');
+    expect(name).toBe('Fotos.zip');
+    expect(await zipNames(stream)).toEqual({ 'Fotos/bild.jpg': '12345', 'Fotos/Urlaub/a.txt': 'aaa' });
+  });
+
+  it('geht auch in geschützten Ordnern', async () => {
+    const { stream } = await diskService().zipFolder('Backup');
+    expect(await zipNames(stream)).toEqual({ 'Backup/alt/a.txt': 'backup' });
+  });
+
+  it('lehnt Ausbrüche, Links, Dateien und den Stammordner ab', async () => {
+    fsSync.symlinkSync(outside, path.join(share, 'raus'), 'junction');
+    const s = shareService();
+    await expect(s.zipFolder('')).rejects.toMatchObject({ code: 'invalid_path' });
+    await expect(s.zipFolder('..')).rejects.toMatchObject({ code: 'invalid_path' });
+    await expect(s.zipFolder('raus')).rejects.toMatchObject({ status: 400 });
+    await expect(s.zipFolder('notiz.txt')).rejects.toMatchObject({ code: 'not_dir' });
+  });
+});

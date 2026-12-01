@@ -33,3 +33,26 @@ export async function folderSize(dir: string, dev: number): Promise<number> {
   for (const d of subdirs) total += await folderSize(d, dev);
   return total;
 }
+
+/**
+ * Alle normalen Dateien unter dir (rekursiv), ohne Links, nur auf einem Dateisystem, ohne
+ * Mainframe-eigene Einträge (.mainframe-*). rel: Pfadteile ab dir.
+ */
+export async function folderFiles(dir: string, dev: number, rel: string[] = []): Promise<{ abs: string; rel: string[]; mtime: Date }[]> {
+  let entries;
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const out: { abs: string; rel: string[]; mtime: Date }[] = [];
+  for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    if (e.isSymbolicLink() || e.name.startsWith('.mainframe-')) continue;
+    const abs = path.join(dir, e.name);
+    const st = await fs.lstat(abs).catch(() => null);
+    if (!st || st.isSymbolicLink() || st.dev !== dev) continue;
+    if (st.isDirectory()) out.push(...(await folderFiles(abs, dev, [...rel, e.name])));
+    else if (st.isFile()) out.push({ abs, rel: [...rel, e.name], mtime: st.mtime });
+  }
+  return out;
+}

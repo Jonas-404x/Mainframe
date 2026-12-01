@@ -10,11 +10,12 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
+import yazl from 'yazl';
 import type { FileEntry, FilesUsage, TrashItem } from '@mainframe/shared';
 import { MainframeError } from '../errors.ts';
 import { assertRealDir, assertRealParents } from '../minecraft/files.ts';
 import { checkName, chownLike, listDir, makeDir, openForDownload, uploadFile } from '../minecraft/file-browser.ts';
-import { folderSize } from './usage.ts';
+import { folderFiles, folderSize } from './usage.ts';
 
 /** Höchstens 20 GB pro Datei (Handy-Videos). Gestreamt, also kein Problem für den Speicher. */
 export const MAX_UPLOAD = 20 * 1024 ** 3;
@@ -35,6 +36,8 @@ export interface FilesService {
   /** Darf man in diesem Ordner hochladen und Ordner anlegen? */
   writable(rel: unknown): Promise<boolean>;
   openDownload(rel: unknown): Promise<{ handle: fs.FileHandle; size: number; name: string }>;
+  /** Ganzer Ordner als ZIP (ohne Kompression, gestreamt). Geht auch in geschützten Ordnern. */
+  zipFolder(rel: unknown): Promise<{ name: string; stream: Readable }>;
   upload(rel: unknown, name: unknown, body: Readable, length: number, overwrite: boolean): Promise<string>;
   mkdir(rel: unknown, name: unknown): Promise<string>;
   rename(rel: unknown, name: unknown): Promise<string>;
@@ -169,6 +172,22 @@ export function createFilesService(o: { root: string; mount: string; shareRoot: 
       if (!st) throw new MainframeError('not_found', 'Diese Datei gibt es nicht.', 404);
       if (!st.isFile()) throw new MainframeError('invalid_file', 'Das ist keine normale Datei.', 400);
       return { ...(await openForDownload(root, parts)), name: parts.at(-1)! };
+    },
+
+    async zipFolder(rel) {
+      const parts = parsePath(rel);
+      if (parts.length === 0) throw badPath();
+      await ready();
+      const dir = await realDir(parts);
+      const name = parts.at(-1)!;
+      const files = await folderFiles(dir, (await fs.lstat(dir)).dev);
+      const zip = new yazl.ZipFile();
+      for (const f of files) {
+        // Ohne Kompression: Fotos und Videos sind schon gepackt, so geht es so schnell wie die Platte.
+        zip.addFile(f.abs, [name, ...f.rel].join('/'), { mtime: f.mtime, compress: false });
+      }
+      zip.end();
+      return { name: `${name}.zip`, stream: zip.outputStream as unknown as Readable };
     },
 
     async upload(rel, name, body, length, overwrite) {
