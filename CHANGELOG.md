@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fix: the server shows up under "Netzwerk" in the Windows Explorer
+
+- NetBIOS is off on purpose, so Windows had no way to discover the server: the share only worked when typed in by hand or mapped as a drive, and the server never appeared under "Netzwerk"
+- The setup script now installs `wsdd` and its own unit `mainframe-wsdd` (Ubuntu 24.04's package ships none). It answers only on the home network card, never on Tailscale or Docker, and starts and stops together with Samba, so it follows the share switch in the settings
+- With `--with-firewall`, the home network may also reach WS-Discovery (3702/udp, 5357/tcp)
+- The network share guide explains how to keep the drive letter (`net use … /persistent:yes`) and what to check when the server is missing under "Netzwerk"
+
 ### Fix: Minecraft chat reaches Discord again
 
 - Minecraft 26 logs system messages with a `System chat:` prefix, and player badges (team prefixes like `[Admin]`) now show up in front of the name, both in chat (`<[Admin] Steve> hi`) and in join, leave and death lines. The log reader didn't recognise these lines, so chat, joins, leaves and deaths no longer reached Discord, the join history stayed empty, and the "Chat aus Minecraft" switch seemed to do nothing
