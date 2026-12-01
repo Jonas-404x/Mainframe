@@ -367,6 +367,7 @@ setup_samba() {
 
   # NetBIOS is off; nmbd is not needed. smbd only runs while the share is switched on.
   systemctl disable --now nmbd >/dev/null 2>&1 || true
+  setup_wsdd
   if grep -q '^\[Mainframe\]' "$SHARE_CONF"; then
     systemctl enable --now smbd >/dev/null 2>&1
     smbcontrol smbd reload-config || true
@@ -374,6 +375,44 @@ setup_samba() {
   else
     systemctl disable --now smbd >/dev/null 2>&1 || true
     ok "Freigabe ist aus (einschalten in Mainframe › Einstellungen › Netzwerk)"
+  fi
+}
+
+# Without NetBIOS, Windows only finds the server under "Netzwerk" through WS-Discovery.
+# Ubuntu 24.04's wsdd package has no service, so Mainframe brings its own unit. It is bound to
+# smbd: it starts and stops with the share and only answers on the home network card.
+WSDD_UNIT=/etc/systemd/system/mainframe-wsdd.service
+setup_wsdd() {
+  local iface
+  iface=$(ip -o route show default | awk '{print $5; exit}')
+  if [[ -z "$iface" ]]; then
+    echo "   Übersprungen: Windows-Netzwerkansicht (keine Netzwerkkarte mit Standard-Route)."
+    return
+  fi
+  if ! command -v wsdd >/dev/null 2>&1; then
+    apt-get install -y -qq wsdd >/dev/null
+    did "wsdd installiert"
+  fi
+  if write_if_changed "$WSDD_UNIT" "# Written by Mainframe's setup-server.sh: shows the share in the Windows Explorer under Netzwerk.
+[Unit]
+Description=Mainframe: show the network share in the Windows Explorer (wsdd)
+After=network-online.target smbd.service
+Wants=network-online.target
+BindsTo=smbd.service
+
+[Service]
+ExecStart=/usr/bin/wsdd --shortlog -i $iface
+DynamicUser=yes
+Restart=on-failure
+
+[Install]
+WantedBy=smbd.service"; then
+    systemctl daemon-reload
+    did "Windows-Netzwerkansicht über $iface"
+  fi
+  systemctl enable mainframe-wsdd >/dev/null 2>&1
+  if systemctl is-active --quiet smbd; then
+    systemctl restart mainframe-wsdd || echo "   Warnung: wsdd startet nicht (systemctl status mainframe-wsdd)."
   fi
 }
 
@@ -408,10 +447,13 @@ setup_firewall() {
     ufw allow from "$cidr" to any port "${port%/*}" proto "${port#*/}" >/dev/null
     ufw allow in on tailscale0 to any port "${port%/*}" proto "${port#*/}" >/dev/null
   done
+  # WS-Discovery (Windows "Netzwerk") only on the home network: multicast never crosses Tailscale.
+  ufw allow from "$cidr" to any port 3702 proto udp >/dev/null
+  ufw allow from "$cidr" to any port 5357 proto tcp >/dev/null
   ufw default deny incoming >/dev/null
   ufw default allow outgoing >/dev/null
   ufw --force enable >/dev/null
-  ok "an: $cidr und Tailscale dürfen auf SSH (${sshports:-22}), 80 und 445"
+  ok "an: $cidr und Tailscale dürfen auf SSH (${sshports:-22}), 80 und 445; $cidr auch auf 3702/udp und 5357 (Netzwerkansicht)"
 }
 
 tailscale_login() {

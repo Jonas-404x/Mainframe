@@ -26,7 +26,12 @@ drive (for example `M:`) in the Windows Explorer. It uses Samba from Ubuntu.
    net use M: \192.168.1.x\Mainframe /user:mainframe-share /persistent:yes
    ```
 
-   Or Explorer › This PC › Map network drive.
+   Or Explorer › This PC › Map network drive. `/persistent:yes` keeps the drive letter after a
+   restart of the PC or the server.
+
+The server also shows up in the Explorer under **Netzwerk**. NetBIOS is off, so this runs through
+WS-Discovery: the setup script installs `wsdd` and the unit `mainframe-wsdd`, which only answers on
+the home network card and starts and stops together with Samba.
 
 Turning the share off asks for your Mainframe password. It stops Samba; the files stay.
 
@@ -39,4 +44,6 @@ Turning the share off asks for your Mainframe password. It stops Samba; the file
 | Windows keeps asking for the password | User is `mainframe-share`, not your Mainframe user |
 | Windows says error 1272 / guest access | Use the user and password above; guests are off on purpose |
 | Firewall: share not reachable after turning on `ufw` | `sudo ufw allow from 192.168.1.0/24 to any port 445 proto tcp` (your LAN) |
+| Server missing under "Netzwerk" in the Explorer | `systemctl status mainframe-wsdd`; if it is missing, run step 1 again. The mapped drive (`net use`) works without it |
+| Firewall: server not listed under "Netzwerk" | `sudo ufw allow from 192.168.1.0/24 to any port 3702 proto udp` and the same for `5357 proto tcp` |
 | Check the config | `sudo testparm -s` |

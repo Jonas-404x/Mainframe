@@ -29,6 +29,24 @@ describe('Linux-Skripte', () => {
     }
   });
 
+  // Ohne NetBIOS findet Windows den Server unter „Netzwerk“ nur per WS-Discovery (wsdd).
+  it('macht den Server im Windows-Explorer sichtbar, nur im Heimnetz und nur mit der Freigabe', () => {
+    const samba = setup.slice(setup.indexOf('setup_samba() {'), setup.indexOf('\n}\n', setup.indexOf('setup_samba() {')));
+    expect(samba).toMatch(/^\s+setup_wsdd$/m);
+    expect(setup).toMatch(/^setup_wsdd\(\)/m);
+    expect(setup).toMatch(/apt-get install -y -qq wsdd\b/);
+    // An smbd gebunden: startet und stoppt mit der Freigabe-Schaltung in Mainframe.
+    expect(setup).toMatch(/^BindsTo=smbd\.service$/m);
+    expect(setup).toMatch(/^WantedBy=smbd\.service\b/m);
+    // Nur die Heimnetz-Karte, nie Tailscale oder Docker; kein root.
+    expect(setup).toMatch(/^ExecStart=\/usr\/bin\/wsdd .*-i \$iface$/m);
+    expect(setup).toMatch(/^DynamicUser=yes$/m);
+    // Firewall: WS-Discovery nur aus dem Heimnetz.
+    expect(setup).toMatch(/ufw allow from "\$cidr" to any port 3702 proto udp/);
+    expect(setup).toMatch(/ufw allow from "\$cidr" to any port 5357 proto tcp/);
+    expect(setup).not.toMatch(/tailscale0 to any port (3702|5357)/);
+  });
+
   it('schaltet SSH nur auf Schlüssel, wenn ein Schlüssel hinterlegt ist', () => {
     expect(setup).toMatch(/authorized_keys/);
     expect(setup).toMatch(/sshd -t/);
