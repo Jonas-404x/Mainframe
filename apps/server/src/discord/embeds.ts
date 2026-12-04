@@ -35,6 +35,36 @@ const cut = (text: string, limit: number) => {
 const oneLine = (text: string) => text.replace(/[\r\n]+/g, ' ');
 const discordTime = (ms: number) => `<t:${Math.floor(ms / 1000)}:R>`;
 
+const ANSI_CODE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
+const visibleText = (line: string) => line.replace(ANSI_CODE, '');
+const visibleLength = (line: string) => [...visibleText(line)].length;
+/** Leerzeichen am Zeilenanfang weg, Farbcodes dazwischen bleiben. */
+const trimLineStart = (line: string) => {
+  let out = '';
+  let rest = line;
+  for (;;) {
+    const m = /^(\x1b\[[0-9;]*m| )/.exec(rest);
+    if (!m) return out + rest;
+    if (m[0] !== ' ') out += m[0];
+    rest = rest.slice(m[0].length);
+  }
+};
+
+/**
+ * Beschreibung (ANSI) für den Monospace-Block in Discord ausrichten.
+ * Minecraft zentriert nicht selbst: man setzt Leerzeichen davor, passend zur schmalen Spielschrift.
+ * In Discord sind die viel breiter, die Zeilen rutschen nach rechts. Darum: Fängt in Minecraft eine Zeile
+ * mit mindestens zwei Leerzeichen an, wird hier neu auf die längste Zeile zentriert. Sonst linksbündig.
+ */
+export function alignMotd(ansi: string): string {
+  const raw = ansi.split('\n').filter((l) => visibleText(l).trim() !== '');
+  const centered = raw.some((l) => /^ {2}/.test(visibleText(l)));
+  const lines = raw.map((l) => trimLineStart(l).trimEnd());
+  if (!centered) return lines.join('\n');
+  const width = Math.max(...lines.map(visibleLength));
+  return lines.map((l) => ' '.repeat(Math.floor((width - visibleLength(l)) / 2)) + l).join('\n');
+}
+
 /**
  * „Läuft seit 25 Minuten“, „seit einer Stunde“, „seit 2 Tagen“. Grob gerundet, damit die Statusnachricht
  * höchstens alle 5 Minuten (später stündlich) neu bearbeitet wird.
@@ -62,7 +92,7 @@ export function statusEmbed(s: StatusView, botAvatar?: string, now = Date.now())
   } else if (s.lastOnline) {
     fields.push({ name: '🕒 Zuletzt online', value: discordTime(s.lastOnline), inline: false });
   }
-  const motd = s.motdAnsi?.replace(/`/g, "'").trim();
+  const motd = s.motdAnsi ? alignMotd(s.motdAnsi.replace(/`/g, "'")) : '';
   return {
     color: s.online ? COLOR_ONLINE : COLOR_OFFLINE,
     author: { name: `Minecraft · ${name}`, ...(botAvatar ? { icon_url: botAvatar } : {}) },

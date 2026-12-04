@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fix: centered server description in Discord
+
+- **The Minecraft status card in Discord now keeps a centered description (MOTD) centered.** Minecraft has no centering, so the padding spaces fit its narrow game font and pushed the lines far to the right in Discord's monospace block. Lines are now re-centered on the longest line; a left-aligned description stays left-aligned, colors stay as they are
+
 ### Network share: the whole disk
 
 - **Drive `M:` now shows the whole disk**, read and write, instead of only the `Mainframe` folder (`MAINFRAME_SHARE_ROOT` defaults to `/mnt/hdd`). A share that is already on moves over at the next Mainframe start, no new password needed
