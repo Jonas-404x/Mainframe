@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fix: the bottom bar fits the phone again
+
+- **The bar on phones shows four sections plus "Mehr"** (Übersicht, Dienste, Minecraft, Dateien). "Mehr" opens a sheet from the bottom with the rest (Aktivität, Apps, Einstellungen) and is highlighted while one of those pages is open. The sidebar on larger screens is unchanged
+- With seven entries every column was at least 60 px wide, 420 px in total, so "Einstellungen" was pushed off the screen on an iPhone. Columns now always share the available width, and the labels are larger
+- New sections land in "Mehr" automatically, so the bar never grows past five slots
+
 ### Fix: centered server description in Discord
 
 - **The Minecraft status card in Discord now keeps a centered description (MOTD) centered.** Minecraft has no centering, so the padding spaces fit its narrow game font and pushed the lines far to the right in Discord's monospace block. Lines are now re-centered on the longest line; a left-aligned description stays left-aligned, colors stay as they are

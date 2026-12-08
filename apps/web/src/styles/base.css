@@ -121,8 +121,10 @@ a {
   display: none;
 }
 .nav ul {
+  /* So viele gleich breite Spalten wie sichtbare Einträge; minmax(0, …) lässt sie auch unter die Inhaltsbreite schrumpfen. */
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -133,19 +135,43 @@ a {
   align-items: center;
   justify-content: center;
   gap: 2px;
-  min-height: 60px;
+  min-height: 56px;
+  padding: 0 2px;
   color: var(--text-secondary);
   text-decoration: none;
   font-size: 0.75rem;
   font-weight: 500;
 }
-.nav-link[aria-current='page'] {
+button.nav-link {
+  width: 100%;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  line-height: inherit;
+  cursor: pointer;
+}
+.nav-link[aria-current] {
   color: var(--accent-text);
+}
+.nav-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 767px) {
+  .nav-extra {
+    display: none;
+  }
 }
 
 /* ---------- Navigation: Seitenleiste (ab 768 px) ---------- */
 
 @media (min-width: 768px) {
+  .nav-more,
+  .overlay-sheet {
+    display: none;
+  }
   .nav {
     inset: 0 auto 0 0;
     width: var(--nav-width);
@@ -887,6 +913,54 @@ fieldset {
 .dialog:focus {
   outline: none;
 }
+/* Am unteren Rand, in Daumennähe. Der Zeiger macht die Fläche daneben auf iOS antippbar. */
+.overlay-sheet {
+  place-items: end center;
+  padding: env(safe-area-inset-top) 0 0;
+  cursor: pointer;
+}
+.dialog.dialog-sheet {
+  width: 100%;
+  max-height: 100%;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom));
+  border-radius: 18px 18px 0 0;
+  cursor: auto;
+}
+.dialog-sheet .dialog-header {
+  padding-left: var(--space-3);
+}
+.more-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.more-link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 52px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-m);
+  color: var(--text);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.more-link svg {
+  flex: none;
+  color: var(--text-secondary);
+}
+.more-link:active {
+  background: var(--surface-hover);
+}
+.more-link[aria-current] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.more-link[aria-current] svg {
+  color: inherit;
+}
 .dialog-header {
   display: flex;
   align-items: center;
@@ -1097,23 +1171,6 @@ body {
     background: color-mix(in srgb, var(--surface-raised) 88%, transparent);
     -webkit-backdrop-filter: saturate(180%) blur(20px);
     backdrop-filter: saturate(180%) blur(20px);
-  }
-  .nav-link {
-    font-size: 0.6875rem;
-    min-height: 56px;
-  }
-}
-/* Sechs Tabs auf einem schmalen Handy: kleinere Beschriftung, damit „Einstellungen“ ganz passt. */
-@media (max-width: 479px) {
-  .nav-link {
-    font-size: 0.625rem;
-    letter-spacing: -0.01em;
-  }
-  .nav-link > span:last-child {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 }
 @media (prefers-reduced-transparency: reduce) {
@@ -1836,15 +1893,16 @@ select.input {
 @media (max-width: 767px) {
   .nav-icon {
     position: relative;
-    width: 64px;
+    width: 56px;
+    max-width: 100%;
     height: 32px;
     border-radius: 16px;
     transition: background-color 200ms ease;
   }
-  .nav-link[aria-current='page'] .nav-icon {
+  .nav-link[aria-current] .nav-icon {
     background: var(--accent-soft);
   }
-  .nav-link[aria-current='page'] {
+  .nav-link[aria-current] {
     font-weight: 600;
   }
 }
@@ -1881,7 +1939,7 @@ select.input {
   }
 }
 @media (prefers-reduced-motion: no-preference) and (max-width: 767px) {
-  .nav-link[aria-current='page'] .nav-icon {
+  .nav-link[aria-current] .nav-icon {
     animation: pill-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   .page-enter {
@@ -2085,9 +2143,6 @@ select.input {
     grid-column: 2;
     grid-row: 2;
     justify-self: end;
-  }
-  .nav-icon {
-    width: 56px;
   }
 }
 
@@ -2318,6 +2373,9 @@ select.input {
   .dialog {
     animation: pop-in var(--dur-enter) var(--ease-out);
   }
+  .dialog.dialog-sheet {
+    animation: sheet-in 280ms var(--ease-out);
+  }
 
   /* Listen erscheinen Zeile für Zeile, nur beim ersten Anzeigen. */
   .stagger {
@@ -2327,6 +2385,11 @@ select.input {
   /* Falsche Anmeldung: kurzes Kopfschütteln. */
   .shake {
     animation: shake 360ms ease-out;
+  }
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
   }
 }
 @keyframes pop-in {
@@ -2409,26 +2472,6 @@ select.input {
 
 /* ---------- Aktivität ---------- */
 
-.nav-label {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-@media (max-width: 767px) {
-  .nav-link {
-    font-size: 0.6875rem;
-    padding: 0 2px;
-  }
-  /* Sieben Einträge: lange Namen bekommen unten ein kürzeres Etikett (der Name für Screenreader bleibt). */
-  .nav-label[data-short] {
-    font-size: 0;
-  }
-  .nav-label[data-short]::after {
-    content: attr(data-short);
-    font-size: 0.6875rem;
-  }
-}
 .activity-skeleton {
   display: flex;
   flex-direction: column;

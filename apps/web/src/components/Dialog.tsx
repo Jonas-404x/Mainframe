@@ -1,8 +1,8 @@
 import { X } from 'lucide-react';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 
-/** Einfaches modales Fenster: Esc oder Klick daneben schließt, Fokus landet im Fenster. */
-export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+/** Einfaches modales Fenster: Esc oder Klick daneben schließt, Fokus landet im Fenster. `sheet` klebt am unteren Rand (nur Handy). */
+export function Dialog({ title, onClose, children, wide, sheet }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; sheet?: boolean }) {
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   // Aktuelles onClose merken, damit der Effekt nur beim Öffnen läuft (sonst springt der Fokus bei jedem Rendern zurück).
@@ -22,8 +22,8 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
   }, []);
 
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && closeRef.current()}>
-      <div ref={ref} className={wide ? 'dialog dialog-wide' : 'dialog'} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1}>
+    <div className={sheet ? 'overlay overlay-sheet' : 'overlay'} onMouseDown={(e) => e.target === e.currentTarget && closeRef.current()}>
+      <div ref={ref} className={sheet ? 'dialog dialog-sheet' : wide ? 'dialog dialog-wide' : 'dialog'} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1}>
         <div className="dialog-header">
           <h2 id={id}>{title}</h2>
           <button type="button" className="button icon-button" aria-label="Schließen" data-close onClick={onClose}>
