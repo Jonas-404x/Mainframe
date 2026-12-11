@@ -13,6 +13,7 @@ import { Files } from './pages/Files.tsx';
 import { Minecraft } from './pages/Minecraft.tsx';
 import { Overview } from './pages/Overview.tsx';
 import { Services } from './pages/Services.tsx';
+import { Zuno } from './pages/Zuno.tsx';
 import { SettingsLayout } from './pages/settings/SettingsLayout.tsx';
 
 type AuthState = { setupDone: boolean; loggedIn: boolean } | null;
@@ -51,6 +52,7 @@ function Inside({ socketFactory, onLoggedOut }: { socketFactory: (url: string) =
             <Route path="/details/:metric" element={<Details />} />
             <Route path="/minecraft/*" element={<Minecraft />} />
             <Route path="/dateien" element={<Files />} />
+            <Route path="/zuno" element={<Zuno />} />
             <Route path="/settings/*" element={<SettingsLayout onLoggedOut={onLoggedOut} />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

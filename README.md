@@ -26,6 +26,7 @@
 - **Server monitor**: a screen on the server shows a full-screen terminal-style status view that flashes red when something breaks, watch only ([setup](docs/server-monitor.md))
 - **Lino, the mascot**: a pixel penguin on the overview whose mood and animations follow the server's status, with a typing speech bubble (can be switched off)
 - **Command palette**: hit `Ctrl+K` and do anything in a second
+- **Zuno at a glance**: if the Zuno music server runs on the same machine, a page shows whether it is up, the size of the library, plays, free space on the music disk and the last backup (read only)
 - **Built for a small box**: the whole thing is tuned to run next to a Minecraft server on an 8 GB machine
 
 > 🚧 Work in progress. See the [changelog](CHANGELOG.md) for what's new.

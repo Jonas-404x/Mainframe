@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Zuno page
+
+- **New section "Zuno" (under "Mehr" on phones) shows the music server on this machine**: whether it runs and answers, since when, songs, artists, albums and size of the library, plays today and in the last 7 days, playlists and accounts, free space on the music disk and the last nightly database backup
+- Read only: Mainframe asks systemd and Zuno's health check, and opens Zuno's database read-only for counts. No song titles or names leave Zuno, nothing is changed
+- Warns when the music disk gets full (under 60 GB, critical under 20 GB) or the last backup is older than two days. On a machine without Zuno the page says so
+
 ### Fix: the bottom bar fits the phone again
 
 - **The bar on phones shows four sections plus "Mehr"** (Übersicht, Dienste, Minecraft, Dateien). "Mehr" opens a sheet from the bottom with the rest (Aktivität, Apps, Einstellungen) and is highlighted while one of those pages is open. The sidebar on larger screens is unchanged

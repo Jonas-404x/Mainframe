@@ -35,7 +35,7 @@ describe('Einstellungen im Browser', () => {
     renderNav({ ...defaultPrefs, deviceName: 'Keller-Server' });
     const nav = screen.getByRole('navigation', { name: 'Hauptnavigation' });
     expect(await within(nav).findByText('Keller-Server')).toBeInTheDocument();
-    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Übersicht', 'Aktivität', 'Dienste', 'Apps', 'Minecraft', 'Dateien', 'Einstellungen']);
+    expect(within(nav).getAllByRole('link').map((l) => l.textContent)).toEqual(['Übersicht', 'Aktivität', 'Dienste', 'Apps', 'Minecraft', 'Dateien', 'Zuno', 'Einstellungen']);
     expect(document.title).toBe('Keller-Server');
   });
 

@@ -13,7 +13,7 @@ describe('Navigation', () => {
     );
     const nav = screen.getByRole('navigation', { name: 'Hauptnavigation' });
     const links = within(nav).getAllByRole('link');
-    expect(links.map((l) => l.textContent)).toEqual(['Übersicht', 'Aktivität', 'Dienste', 'Apps', 'Minecraft', 'Dateien', 'Einstellungen']);
+    expect(links.map((l) => l.textContent)).toEqual(['Übersicht', 'Aktivität', 'Dienste', 'Apps', 'Minecraft', 'Dateien', 'Zuno', 'Einstellungen']);
     expect(within(nav).getByRole('link', { name: 'Apps' })).toHaveAttribute('aria-current', 'page');
     expect(within(nav).getByRole('link', { name: 'Übersicht' })).not.toHaveAttribute('aria-current');
   });
@@ -52,7 +52,7 @@ describe('Tab-Leiste am Handy: „Mehr“', () => {
     await userEvent.click(more());
     expect(more()).toHaveAttribute('aria-expanded', 'true');
     const sheet = screen.getByRole('dialog', { name: 'Mehr' });
-    expect(within(sheet).getAllByRole('link').map((l) => l.textContent)).toEqual(['Aktivität', 'Apps', 'Einstellungen']);
+    expect(within(sheet).getAllByRole('link').map((l) => l.textContent)).toEqual(['Aktivität', 'Apps', 'Zuno', 'Einstellungen']);
     // Außerhalb der Leiste: deren Unschärfe würde das Menü sonst in der Leiste festhalten.
     expect(screen.getByRole('navigation')).not.toContainElement(sheet);
   });

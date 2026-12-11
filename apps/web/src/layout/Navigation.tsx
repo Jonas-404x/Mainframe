@@ -1,4 +1,4 @@
-import { Activity, Boxes, Ellipsis, FolderOpen, History, LayoutDashboard, Pickaxe, Settings, type LucideIcon } from 'lucide-react';
+import { Activity, Boxes, Ellipsis, FolderOpen, History, LayoutDashboard, Music, Pickaxe, Settings, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { usePrefs } from '../api/prefs.tsx';
@@ -14,6 +14,7 @@ const items: Item[] = [
   { to: '/apps', label: 'Apps', icon: Boxes },
   { to: '/minecraft', label: 'Minecraft', icon: Pickaxe, tab: true },
   { to: '/dateien', label: 'Dateien', icon: FolderOpen, tab: true },
+  { to: '/zuno', label: 'Zuno', icon: Music },
   { to: '/settings', label: 'Einstellungen', icon: Settings },
 ];
 
