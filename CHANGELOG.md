@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Zuno downloads
+
+- The Zuno page shows the download queue: songs waiting, loaded today, songs per minute, time left and the running links with who started them
+
 ### Zuno page
 
 - **New section "Zuno" (under "Mehr" on phones) shows the music server on this machine**: whether it runs and answers, since when, songs, artists, albums and size of the library, plays today and in the last 7 days, playlists and accounts, free space on the music disk and the last nightly database backup
