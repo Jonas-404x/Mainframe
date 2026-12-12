@@ -1,4 +1,4 @@
-import { Archive, HardDrive, Library, Music, Play } from 'lucide-react';
+import { Archive, Download, HardDrive, Library, Music, Play } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import type { ZunoStatus } from '@mainframe/shared';
 import { api } from '../api/client.ts';
@@ -65,6 +65,13 @@ export function Zuno() {
   const usedPct = disk && disk.total > 0 ? ((disk.total - disk.free) / disk.total) * 100 : undefined;
   const diskStatus: StatStatus = disk ? (disk.free < 20e9 ? 'danger' : disk.free < 60e9 ? 'warn' : 'ok') : 'ok';
   const backupOld = z?.backup?.last != null && now - z.backup.last > 2 * DAY;
+  const dl = z?.downloads;
+  const dlValue = dl && (dl.jobs > 0 ? `${count(dl.queued)} in Warteschlange` : `${count(dl.today)} heute`);
+  const dlDetail = dl && [
+    dl.jobs > 0 && (dl.etaSeconds != null ? `noch ca. ${uptime(dl.etaSeconds)}` : 'Restzeit wird berechnet'),
+    dl.songsPerMinute != null && `${dl.songsPerMinute.toLocaleString('de-DE')} Songs/Min.`,
+    `${count(dl.today)} heute geladen`,
+  ].filter(Boolean).join(' · ');
 
   return (
     <section className="page">
@@ -86,7 +93,20 @@ export function Zuno() {
         <StatCard icon={Archive} label="Sicherung" {...common} status={backupOld ? 'warn' : 'ok'}
           value={z?.backup ? (z.backup.last ? ago(z.backup.last, now) : 'noch keine') : z ? 'nicht lesbar' : undefined}
           detail={z?.backup && `${count(z.backup.count)} ${z.backup.count === 1 ? 'Kopie' : 'Kopien'} der Datenbank`} />
+        <StatCard icon={Download} label="Downloads" {...common} value={dl && dlValue} detail={dlDetail || undefined} />
       </div>
+      {dl && dl.active.length > 0 && (
+        <ul className="zuno-jobs" aria-label="Laufende Downloads">
+          {dl.active.map((j, i) => (
+            <li key={i}>
+              <strong>{j.name ?? 'Link'}</strong>
+              <span className="hint">
+                {j.who} · {j.done} von {j.total} fertig · {j.state === 'queued' ? 'wartet' : j.state === 'resolving' ? 'liest Liste' : 'lädt'}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

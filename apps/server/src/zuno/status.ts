@@ -13,6 +13,7 @@ export interface ZunoSources {
   statfs(dir: string): Promise<ZunoStatus['disk']>;
   backups(dir: string): Promise<ZunoStatus['backup']>;
   database(file: string, now: number): Pick<ZunoStatus, 'library' | 'plays' | 'lastSong'>;
+  downloads(file: string, now: number): ZunoStatus['downloads'];
   now(): number;
 }
 
@@ -25,6 +26,7 @@ const EMPTY: ZunoStatus = {
   lastSong: null,
   disk: null,
   backup: null,
+  downloads: null,
 };
 
 /** `KEY=wert`-Zeilen (systemctl show, zuno.env); Kommentare und Leerzeilen zählen nicht. */
@@ -67,13 +69,65 @@ export async function collectZuno(src: ZunoSources): Promise<ZunoStatus> {
     src.statfs(env.ZUNO_MUSIC || '/mnt/hdd/Musik'),
     src.backups(path.posix.join(data, 'backup')),
   ]);
+  const dbFile = path.posix.join(data, 'zuno.db');
   let db: Pick<ZunoStatus, 'library' | 'plays' | 'lastSong'> = { library: null, plays: null, lastSong: null };
   try {
-    db = src.database(path.posix.join(data, 'zuno.db'), src.now());
+    db = src.database(dbFile, src.now());
   } catch {
     // Datenbank fehlt oder ist gerade gesperrt: die Seite zeigt dann nur den Dienst.
   }
-  return { installed, service, health, disk, backup, ...db };
+  let downloads: ZunoStatus['downloads'] = null;
+  try {
+    downloads = src.downloads(dbFile, src.now());
+  } catch {
+    // Keine Download-Tabelle (noch kein Download) oder gesperrt: die Kachel bleibt leer.
+  }
+  return { installed, service, health, disk, backup, ...db, downloads };
+}
+
+const ACTIVE = new Set(['queued', 'resolving', 'running']);
+
+/** Zeitstempel aus C# („…1234567Z“): auf Millisekunden kürzen, dann lesen. */
+function stamp(text: string | null | undefined): number {
+  return text ? Date.parse(text.replace(/(\.\d{3})\d+/, '$1')) : NaN;
+}
+
+/** Download-Warteschlange aus Zuno (Tabelle download_jobs, schreibgeschützt). Nur Zahlen und Playlistnamen, keine Songtitel. */
+export function readDownloads(file: string, now: number): ZunoStatus['downloads'] {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    const rows = db.prepare('SELECT data FROM download_jobs ORDER BY created DESC LIMIT 200').all() as { data: string }[];
+    const start = new Date(now);
+    start.setHours(0, 0, 0, 0);
+    let today = 0;
+    let queued = 0;
+    let rate = 0;
+    const active: NonNullable<ZunoStatus['downloads']>['active'] = [];
+    for (const { data } of rows) {
+      const j = JSON.parse(data) as {
+        State: string; Name: string | null; Who: string; Total: number; Started: string | null; Created: string;
+        Done: string[]; Skipped: string[]; Failed: string[];
+      };
+      const handled = j.Done.length + j.Skipped.length;
+      if (stamp(j.Created) >= start.getTime()) today += j.Done.length;
+      if (!ACTIVE.has(j.State)) continue;
+      const left = Math.max(0, j.Total - handled - j.Failed.length);
+      queued += left;
+      const minutes = (now - stamp(j.Started)) / 60000;
+      if (Number.isFinite(minutes) && minutes > 0.05 && handled > 0) rate += handled / minutes;
+      active.push({ who: j.Who, name: j.Name, state: j.State, done: handled, total: j.Total });
+    }
+    return {
+      jobs: active.length,
+      queued,
+      today,
+      songsPerMinute: rate > 0 ? Math.round(rate * 10) / 10 : null,
+      etaSeconds: rate > 0 && queued > 0 ? Math.round((queued / rate) * 60) : null,
+      active: active.slice(0, 10),
+    };
+  } finally {
+    db.close();
+  }
 }
 
 /** Zahlen aus der Datenbank von Zuno, schreibgeschützt geöffnet. Keine Namen, keine Titel. */
@@ -136,5 +190,6 @@ export const realZunoSources: ZunoSources = {
     }
   },
   database: readZunoDatabase,
+  downloads: readDownloads,
   now: () => Date.now(),
 };

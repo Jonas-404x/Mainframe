@@ -16,6 +16,7 @@ const status: ZunoStatus = {
   lastSong: NOW - 2 * 3600_000,
   disk: { free: 500e9, total: 2000e9 },
   backup: { last: NOW - 5 * 3600_000, count: 7 },
+  downloads: { jobs: 1, queued: 6, today: 4, songsPerMinute: 2, etaSeconds: 180, active: [{ who: 'Jonas', name: 'Mix', state: 'running', done: 4, total: 10 }] },
 };
 
 describe('headline', () => {

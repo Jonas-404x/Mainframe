@@ -20,4 +20,21 @@ export interface ZunoStatus {
   disk: { free: number; total: number } | null;
   /** Nächtliche Sicherung der Datenbank. */
   backup: { last: number | null; count: number } | null;
+  /** Download-Warteschlange von Zuno: Zahlen und die Links, die gerade laufen. */
+  downloads: ZunoDownloads | null;
+}
+
+export interface ZunoDownloads {
+  /** Links, die gerade warten oder laden. */
+  jobs: number;
+  /** Songs, die noch geladen werden müssen (über alle laufenden Links). */
+  queued: number;
+  /** Songs, die heute (seit Mitternacht) neu geladen wurden. */
+  today: number;
+  /** Songs pro Minute über alle laufenden Links, null solange noch nichts fertig ist. */
+  songsPerMinute: number | null;
+  /** Restzeit in Sekunden, null solange keine Rate bekannt ist. */
+  etaSeconds: number | null;
+  /** Laufende Links: wer sie gestartet hat, welche Playlist, Fortschritt. */
+  active: { who: string; name: string | null; state: string; done: number; total: number }[];
 }

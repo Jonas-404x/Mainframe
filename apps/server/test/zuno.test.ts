@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
-import { collectZuno, parseUnit, readZunoDatabase, type ZunoSources } from '../src/zuno/status.ts';
+import { collectZuno, parseUnit, readDownloads, readZunoDatabase, type ZunoSources } from '../src/zuno/status.ts';
 
 const RUNNING = 'LoadState=loaded\nActiveState=active\nSubState=running\nMemoryCurrent=104857600\nActiveEnterTimestamp=@1765000000\n';
 
@@ -17,6 +17,7 @@ function sources(over: Partial<ZunoSources> = {}): ZunoSources & { asked: string
     statfs: async (dir) => (asked.push(`statfs ${dir}`), { free: 100, total: 400 }),
     backups: async (dir) => (asked.push(`backups ${dir}`), { last: 5, count: 2 }),
     database: (file) => (asked.push(`db ${file}`), { library: null, plays: { today: 1, week: 2 }, lastSong: null }),
+    downloads: () => null,
     now: () => 0,
     ...over,
   };
@@ -57,6 +58,32 @@ describe('collectZuno', () => {
     expect(z.health).toBeNull();
     expect(z.library).toBeNull();
     expect(src.asked.some((a) => a.startsWith('health'))).toBe(false);
+  });
+});
+
+describe('readDownloads', () => {
+  it('zählt laufende Links, Restsongs, Tempo und Restzeit; ältere Links nicht zu „heute“', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zuno-dl-'));
+    const file = path.join(dir, 'zuno.db');
+    const db = new DatabaseSync(file);
+    db.exec('CREATE TABLE download_jobs (id TEXT PRIMARY KEY, url TEXT NOT NULL, created TEXT NOT NULL, data TEXT NOT NULL)');
+    const now = Date.parse('2026-12-12T12:00:00Z');
+    const job = (id: string, state: string, created: string, started: string | null, total: number, done: string[], failed: string[] = []) =>
+      db.prepare('INSERT INTO download_jobs VALUES (?, ?, ?, ?)').run(id, 'u', created,
+        JSON.stringify({ Id: id, State: state, Name: 'Mix', Who: 'Jonas', Total: total, Started: started, Created: created,
+          Done: done, Skipped: [], Failed: failed, Log: [], Current: null }));
+    // läuft: 10 Songs gelistet, 4 fertig in 2 Minuten → 2/min, 6 übrig → 3 Min.
+    job('a', 'running', '2026-12-12T11:55:00.1234567Z', '2026-12-12T11:58:00.0000000Z', 10, ['1', '2', '3', '4']);
+    // fertig vorgestern: zählt nicht zu „heute“
+    job('b', 'done', '2026-12-10T10:00:00.0000000Z', '2026-12-10T10:00:00.0000000Z', 5, ['x', 'y']);
+    db.close();
+
+    const r = readDownloads(file, now);
+    expect(r).toEqual({
+      jobs: 1, queued: 6, today: 4, songsPerMinute: 2, etaSeconds: 180,
+      active: [{ who: 'Jonas', name: 'Mix', state: 'running', done: 4, total: 10 }],
+    });
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });
 

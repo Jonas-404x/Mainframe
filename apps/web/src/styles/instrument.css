@@ -560,3 +560,24 @@ p,
 .zuno-head .hint {
   font-weight: 400;
 }
+
+/* Seite Zuno: laufende Downloads unter den Karten, eine Zeile je Link. */
+.zuno-jobs {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.zuno-jobs li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, rgba(127, 127, 127, 0.25));
+  border-radius: 10px;
+}
+.zuno-jobs .hint {
+  font-size: 0.9em;
+}
